@@ -79,6 +79,16 @@ The table counts individual verdicts from complete pairs only. Costs include inc
 
 If a judge picks a winner despite meeting the tie rule, the report names the row and keeps the vote visible. A contradictory A/B mapping or invalid score makes the report unusable. The original verdicts file stays untouched.
 
+### Retry missing verdicts
+
+If a paid judge run finished with missing verdicts, keep the files and repeat the judge command with `--retry` and a new output path. For the two-request trial above:
+
+```sh
+python3 "$T" judge "$D/plain" "$D/skill" --cases "$C" --retry "$D/verdicts.json" --out "$D/retry.json" --max-usd 0.25
+```
+
+Only missing orders are requested, up to two calls each. Ties, losses and split votes stay as recorded. The new total includes the original attempts. Use the same judge model setting, rubric, cases and generation folders. Rendered files must match too, so changing HTML screenshots require a fresh trial. Old reports without a trial ID still work with `show` but cannot be retried. This requires a saved report and does not recover a process interrupted before it wrote one.
+
 ### Did the skill fire when it should?
 
 After changing a description, test both requests that need the skill and nearby requests that should leave it alone. Replay the saved [trigger trial](examples/tastetest/results/triggers.json) for free:

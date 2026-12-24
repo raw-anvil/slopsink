@@ -27,6 +27,8 @@ answer = "done"
 if Path("A").is_dir():
     mode = os.environ.get("FAKE_JUDGE", "fair")
     good = {s: any(b"GOOD" in p.read_bytes() for p in Path(s).iterdir()) for s in "AB"}
+    if mode == "miss_good_first" and good["A"]:
+        mode = "mumble"
     first = mode == "first"
     score = {s: 5 if (s == "A" if first else good[s]) else 2 for s in "AB"}
     keys = ["opening", "fit", "read", "correct", "intact"]
