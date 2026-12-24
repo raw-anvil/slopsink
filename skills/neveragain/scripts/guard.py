@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Stop a mistake that already happened, using a Claude Code hook in the project.
 
+  guard.py status          inspect the project hook and script without executing them
   guard.py check           run every guard against its own examples
   guard.py history [--all] show the latest 10 matches per guard or all matches
   guard.py install [--local]   copy this file into the project and add the hook to its settings
-  guard.py remove          take the hook out of the settings again (guards.json stays)
+  guard.py remove [--local]  remove both registrations or only the local one (guards stay)
   guard.py hook            what the hook runs: reads one tool call on stdin
 
 Run it from the project folder. Guards live in .claude/neveragain/guards.json, a list of
@@ -151,7 +152,13 @@ def read_settings(path: Path) -> dict:
         return {}
     try:
         data = json.loads(path.read_text())
-        data.get("hooks", {}).get("PreToolUse", [])
+        groups = data.get("hooks", {}).get("PreToolUse", [])
+        if not isinstance(groups, list) or any(
+            not isinstance(group, dict) or not isinstance(group.get("hooks", []), list)
+            or any(not isinstance(h, dict) for h in group.get("hooks", []))
+            for group in groups
+        ):
+            raise ValueError("expected PreToolUse groups with a list of hooks")
     except (ValueError, AttributeError) as e:
         raise Unusable(f"{path} is not valid settings JSON, so it was left alone: {e}") from None
     return data
@@ -198,10 +205,45 @@ def install(local: bool) -> int:
     return 0
 
 
-def remove() -> int:
+def status() -> int:
+    """Inspect project files only. Never execute a potentially edited installed script."""
+    problems = []
+    registrations = 0
     for name in ("settings.json", "settings.local.json"):
         path = Path(".claude") / name
         settings = read_settings(path)
+        if settings.get("disableAllHooks") is True:
+            problems.append(f"{path} declares disableAllHooks")
+        for group in settings.get("hooks", {}).get("PreToolUse", []):
+            for entry in group.get("hooks", []):
+                if entry.get("command") != COMMAND:
+                    continue
+                registrations += 1
+                print(f"Registered in {path}")
+                if group.get("matcher") != MATCHER or entry.get("type") != "command":
+                    problems.append(f"{path} differs from the standard hook definition")
+    if registrations != 1:
+        problems.append(f"found {registrations} registrations, expected one")
+    installed = HOME / "guard.py"
+    if not installed.is_file():
+        problems.append(f"{installed} is missing")
+    elif installed.resolve() == Path(__file__).resolve():
+        print("Running the installed copy. Use the plugin script to compare versions.")
+    elif installed.read_bytes() != Path(__file__).read_bytes():
+        problems.append(f"{installed} differs from this script. Review local changes before reinstalling.")
+    if not (HOME / "guards.json").is_file() or not load(Path()):
+        problems.append("no guards configured")
+    for problem in problems:
+        print(f"Review: {problem}")
+    if not problems:
+        print("Project files look consistent. Run check and verify in a new session.")
+    return int(bool(problems))
+
+
+def remove(local: bool = False) -> int:
+    names = ("settings.local.json",) if local else ("settings.json", "settings.local.json")
+    paths = [Path(".claude") / name for name in names]
+    for path, settings in [(p, read_settings(p)) for p in paths]:
         if without_hook(settings):
             save(path, settings)
             print(f"Removed the hook from {path}.")
@@ -213,7 +255,9 @@ def main(argv: list[str]) -> int:
         return install("--local" in argv)
     if argv == ["history", "--all"]:
         return history(show_all=True)
-    commands = {"hook": hook, "check": check, "history": history, "remove": remove}
+    if argv == ["remove", "--local"]:
+        return remove(local=True)
+    commands = {"status": status, "hook": hook, "check": check, "history": history, "remove": remove}
     if len(argv) == 1 and argv[0] in commands:
         return commands[argv[0]]()
     print(__doc__)

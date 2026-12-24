@@ -180,9 +180,10 @@ A guard is an entry in your project's `.claude/neveragain/guards.json`, run by a
  "allows": [{"path": "/app/cart.test.ts", "text": "it('adds', () => {})"}]}
 ```
 
+- `guard.py status` inspects project and local registrations, missing scripts, and changes to the installed copy. Run it from the plugin script. It does not run the hook or verify the live session.
 - `guard.py check` fails unless the guard stops every call in `blocks` and lets through every call in `allows`. If a different guard stops an allowed example, it prints a review note without failing.
 - `guard.py history` shows the latest ten matches per guard and category from local transcripts. Use `history --all` for the full list. Full-file writes are possible matches only, since the previous content is unknown.
-- `guard.py remove` takes the hook out again. Your other settings stay.
+- `guard.py remove` removes both registrations. Use `remove --local` to keep a shared registration. The guard definitions and script remain.
 
 ### What happened when we tried it
 
