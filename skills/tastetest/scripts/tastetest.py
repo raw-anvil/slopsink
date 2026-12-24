@@ -3,7 +3,7 @@
 
   tastetest.py plan     --cases CASES.json [--runs N] [--only ID ...] [--max-usd USD]
   tastetest.py make     (--skill DIR | --baseline) --cases CASES.json --out DIR [--ref COMMIT]
-  tastetest.py judge    OLD_DIR NEW_DIR --cases CASES.json --out VERDICTS.json
+  tastetest.py judge    OLD_DIR NEW_DIR --cases CASES.json --out VERDICTS.json [--retry PREVIOUS.json]
   tastetest.py show     VERDICTS.json [--review]
   tastetest.py show-triggers TRIGGERS.json
   tastetest.py triggers --skill DIR --cases TRIGGERS.json --out DIR [--ref COMMIT] [--rivals DIR]
@@ -255,6 +255,33 @@ def read_verdict(text: str, criteria: dict[str, str]) -> dict | None:
         return None
 
 
+def trial_id(shots: Path, model: str, rubric: str, criteria: dict, pairs: list, skipped: list) -> str:
+    """Bind a retry to the same rendered files, side assignments and grading inputs."""
+    files = [(str(p.relative_to(shots)), hashlib.sha256(p.read_bytes()).hexdigest())
+             for p in sorted(shots.rglob("*")) if p.is_file()]
+    context = [model, rubric, criteria, pairs, skipped, files]
+    return hashlib.sha256(json.dumps(context).encode()).hexdigest()
+
+
+def previous_rows(path: str, identity: str, names: list[tuple[str, dict]]) -> dict:
+    try:
+        data = json.loads(Path(path).read_text())
+        if data.get("trial_id") != identity:
+            raise ValueError("trial inputs changed or the report predates retry support")
+        audit_verdicts(data)
+        rows = data["rows"]
+        indexed = {(r["name"], r["A"]): r for r in rows}
+        expected = {(name, side): case["id"] for name, case in names for side in ("old", "new")}
+        if len(indexed) != len(rows) or {k: r["case"] for k, r in indexed.items()} != expected:
+            raise ValueError("expected exactly one row per pair and order")
+        for row in rows:
+            if type(row["usd"]) not in (float, int) or not math.isfinite(row["usd"]) or row["usd"] < 0:
+                raise ValueError("invalid prior cost")
+        return indexed
+    except (OSError, ValueError, TypeError, KeyError, AttributeError) as exc:
+        raise CannotStart(f"cannot retry {path}: {exc}") from None
+
+
 def judge(a: argparse.Namespace) -> int:
     cases, criteria = load_cases(a.cases)
     old, new = Path(a.old).resolve(), Path(a.new).resolve()
@@ -299,7 +326,7 @@ def judge(a: argparse.Namespace) -> int:
         raise CannotStart("the old directory mixes baseline and skill runs")
     if not names:
         raise CannotStart("nothing to compare\n  " + "\n  ".join(skipped))
-    print(f"{len(names) * 2} verdicts with {a.model}, at most ${a.max_usd:g} per attempt, up to {JUDGE_ATTEMPTS} attempts each")
+    rubric = (HERE.parent / "judge.md").read_text().strip()
 
     shots = Path(tempfile.mkdtemp(prefix="tastetest-shots-"))
     try:
@@ -310,11 +337,20 @@ def judge(a: argparse.Namespace) -> int:
                 dest.mkdir(parents=True)
                 if made.is_file():
                     shoot(made, dest) if made.suffix in (".html", ".htm") else shutil.copy(made, dest)
+        identity = trial_id(shots, a.model, rubric, criteria, list(zip(names, generation)), skipped)
+        previous = previous_rows(a.retry, identity, names) if a.retry else {}
+        reused = sum(r["verdict"] is not None for r in previous.values())
+        pending = len(names) * 2 - reused
+        print(f"{pending} verdicts with {a.model}, at most ${a.max_usd:g} per attempt, "
+              f"up to {JUDGE_ATTEMPTS} attempts each. Reusing {reused} verdicts.")
         # Each pair is judged twice with the sides swapped, to cancel out position bias.
         jobs = [(n, c, first) for n, c in names for first in random.sample(["old", "new"], 2)]
 
         def one(job: tuple[str, dict, str]) -> dict:
             name, case, first = job
+            prior = previous.get((name, first))
+            if prior and prior["verdict"] is not None:
+                return prior
             second = "new" if first == "old" else "old"
             with tempfile.TemporaryDirectory(prefix="tastetest-") as t:
                 root = Path(t)
@@ -323,14 +359,14 @@ def judge(a: argparse.Namespace) -> int:
                 files = "\n".join(str(p.relative_to(root)) for p in sorted(root.rglob("*")) if p.is_file())
                 shape = {s: {k: 0 for k in criteria} | {"problems": ["worst first, at most 3"]} for s in "AB"}
                 prompt = "\n\n".join([
-                    (HERE.parent / "judge.md").read_text().strip(),
+                    rubric,
                     "## Criteria\n" + "\n".join(f"- {k}: {v}" for k, v in criteria.items()),
                     "## Request\n" + case["prompt"],
                     "## Facts to check\n" + "\n".join(f"- {f}" for f in case["facts"]),
                     "## Files\n" + files,
                     "Answer with this JSON and nothing else, with your scores in place of the zeros:\n" + json.dumps(shape | {"winner": "A, B or tie", "why": "one sentence"}),
                 ])
-                verdict, usd, reply = None, 0.0, ""
+                verdict, usd, reply = None, prior["usd"] if prior else 0.0, ""
                 for _ in range(JUDGE_ATTEMPTS):
                     events = ask_claude(prompt, root, a, "Read", a.timeout)
                     usd += cost(events)
@@ -348,7 +384,7 @@ def judge(a: argparse.Namespace) -> int:
             rows = list(pool.map(one, jobs))
     finally:
         shutil.rmtree(shots, ignore_errors=True)
-    data = {"judge": a.model, "criteria": criteria, "skipped": skipped, "rows": rows}
+    data = {"trial_id": identity, "judge": a.model, "criteria": criteria, "skipped": skipped, "rows": rows}
     if baseline:
         data["baseline"] = {
             label: {"usd": sum(pair[index]["usd"] for pair in generation),
@@ -590,6 +626,7 @@ def main() -> int:
         if name == "judge":
             s.add_argument("old")
             s.add_argument("new")
+            s.add_argument("--retry", metavar="PREVIOUS.json", help="retry missing verdicts from the same trial")
             continue
         if name == "make":
             source = s.add_mutually_exclusive_group(required=True)

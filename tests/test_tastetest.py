@@ -242,6 +242,39 @@ class Tastetest(InTempRepo):
         self.make("new", "GOOD")
         self.assertIn("not made from this version", self.judge().stderr)
 
+    def test_retry_only_missing_orders_and_accumulate_costs(self):
+        self.make("old", "BAD")
+        self.make("new", "GOOD")
+        self.assertEqual(self.judge(FAKE_JUDGE="miss_good_first").returncode, 1)
+        original = (self.temp / "v.json").read_bytes()
+        prior = self.rows()
+        calls = len(self.calls())
+        run = self.run_tool("judge", self.temp / "old", self.temp / "new", "--cases", "cases.json",
+                            "--retry", self.temp / "v.json", "--out", "retry.json")
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertIn("Reusing 4 verdicts", run.stdout)
+        self.assertEqual(len(self.calls()) - calls, 4)
+        self.assertEqual((self.temp / "v.json").read_bytes(), original)
+        rows = json.loads((self.root / "retry.json").read_text())["rows"]
+        self.assertAlmostEqual(sum(r["usd"] for r in rows), 0.16)
+        self.assertEqual(len(rows), 8)
+        for row in prior:
+            if row["verdict"]:
+                self.assertIn(row, rows)
+
+    def test_changed_document_cannot_reuse_verdicts(self):
+        self.make("old", "BAD")
+        self.make("new", "GOOD")
+        self.judge(FAKE_JUDGE="mumble")
+        calls = len(self.calls())
+        (self.temp / "new/one-1/out.md").write_text("GOOD but changed")
+        run = self.run_tool("judge", self.temp / "old", self.temp / "new", "--cases", "cases.json",
+                            "--retry", self.temp / "v.json", "--out", "retry.json")
+        self.assertEqual(run.returncode, 2, run.stderr)
+        self.assertIn("trial inputs changed", run.stderr)
+        self.assertEqual(len(self.calls()), calls)
+        self.assertFalse((self.root / "retry.json").exists())
+
     def test_unreadable_verdicts_are_reported(self):
         self.make("old", "BAD")
         self.make("new", "GOOD")
