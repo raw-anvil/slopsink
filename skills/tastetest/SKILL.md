@@ -11,7 +11,7 @@ Compare a skill against no skill or an earlier version on the same requests, jud
 
 ## Reviewing saved results
 
-If the user supplies verdicts, start at step 4. Reading saved results is free. Do not rerun paid steps just to fill gaps. Separate incomplete pairs from disagreements. Check for a change hidden by the aggregate, especially a loss on one case offset by a gain on another. Report the number of usable pairs and the cost of failed attempts too.
+If the user supplies verdicts, start at step 4. Reading saved results is free. Do not rerun paid steps just to fill gaps. Separate incomplete pairs from disagreements. If the scores meet the tie rule but a judge picked a winner, flag that verdict and explain whether it affects the recommendation. Never silently rewrite a vote. Check for a change hidden by the aggregate, especially a loss on one case offset by a gain on another. Report the number of usable pairs and the cost of failed attempts too.
 
 ## Steps
 

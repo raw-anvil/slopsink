@@ -233,18 +233,26 @@ def shoot(page: Path, dest: Path) -> None:
         raise CannotStart(f"cannot screenshot {page}: {p.stderr.strip()}")
 
 
+def normalize_verdict(v: dict, criteria: dict[str, str]) -> dict:
+    if v["winner"] not in ("A", "B", "tie"):
+        raise ValueError("unknown verdict winner")
+    for side in "AB":
+        for key in criteria:
+            score = v[side][key]
+            if isinstance(score, str) and score.strip() in ("1", "2", "3", "4", "5"):
+                score = int(score)
+            if type(score) not in (int, float) or score not in range(1, 6):
+                raise ValueError(f"{side}.{key} must be an integer from 1 to 5")
+            v[side][key] = int(score)
+    return v
+
+
 def read_verdict(text: str, criteria: dict[str, str]) -> dict | None:
     match = re.search(r"\{.*\}", text, re.S)
     try:
-        v = json.loads(match.group(0)) if match else None
-        for s in "AB":
-            if not isinstance(v[s], dict):
-                return None
-            v[s].update({k: int(v[s][k]) for k in criteria})  # judges sometimes write "4"
-        fine = v["winner"] in ("A", "B", "tie") and all(1 <= v[s][k] <= 5 for s in "AB" for k in criteria)
-    except (ValueError, KeyError, TypeError, OverflowError):
+        return normalize_verdict(json.loads(match.group(0)), criteria) if match else None
+    except (ValueError, KeyError, TypeError):
         return None
-    return v if fine else None
 
 
 def judge(a: argparse.Namespace) -> int:
@@ -405,8 +413,36 @@ def summarize_pairs(pairs: dict[str, list[dict]], review: bool) -> None:
         print("\n".join(details) if details else "No pairs flagged for review.")
 
 
+def audit_verdicts(data: dict) -> None:
+    """Check saved A/B labels and the judge's tie instruction before aggregation."""
+    criteria = data["criteria"]
+    if not isinstance(criteria, dict) or not criteria:
+        raise ValueError("expected named scoring criteria")
+    for i, row in enumerate(data["rows"], 1):
+        name = row["name"]
+        if {row["A"], row["B"]} != {"old", "new"}:
+            raise ValueError(f"{name} row {i} needs one old and one new side")
+        if row["verdict"] is None:
+            continue
+        v = normalize_verdict(row["verdict"], criteria)
+        winner = "tie" if v["winner"] == "tie" else row[v["winner"]]
+        if row["winner"] != winner:
+            raise ValueError(f"{name} row {i} winner conflicts with A/B labels")
+        gaps = [v["A"][k] - v["B"][k] for k in criteria]
+        if winner != "tie" and abs(sum(gaps)) <= 1 and all(abs(d) < 2 for d in gaps):
+            print(f"Review {name} row {i}: scores meet the tie rule, judge chose {winner}. Verdict retained.")
+
+
 def show(a: argparse.Namespace) -> int:
-    data = json.loads(Path(a.out).read_text())
+    try:
+        data = json.loads(Path(a.out).read_text())
+        audit_verdicts(data)
+        return report(data, getattr(a, "review", False))
+    except (KeyError, TypeError, ValueError, OSError) as exc:
+        raise CannotStart(f"cannot read {a.out}: {exc}") from None
+
+
+def report(data: dict, review: bool) -> int:
     keys = list(data["criteria"])
     pairs = group_pairs(data["rows"])
     rows = [r for pair in pairs.values() if complete_pair(pair) for r in pair]
@@ -421,7 +457,7 @@ def show(a: argparse.Namespace) -> int:
     if len(rows) != len(data["rows"]):
         print(f"Scores and wins use only {len(rows) // 2} complete pairs. Costs include incomplete pairs.")
     if not rows:
-        summarize_pairs(pairs, getattr(a, "review", False))
+        summarize_pairs(pairs, review)
         return 1
 
     def mean(rs: list[dict], side: str, key: str) -> float:
@@ -433,7 +469,7 @@ def show(a: argparse.Namespace) -> int:
         cells = [f"{mean(rs, 'old', k):.1f} -> {mean(rs, 'new', k):.1f}" for k in keys]
         wins = " : ".join(str(sum(r["winner"] == w for r in rs)) for w in ("old", "tie", "new"))
         print(f"| {case or '**all**'} | " + " | ".join(cells) + f" | {wins} |")
-    summarize_pairs(pairs, getattr(a, "review", False))
+    summarize_pairs(pairs, review)
     if "baseline" in data:
         deltas = [f"{k} {mean(rows, 'new', k) - mean(rows, 'old', k):+.2f}" for k in keys]
         print("With skill minus no skill (points): " + ", ".join(deltas))
