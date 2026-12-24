@@ -2,11 +2,13 @@
 """Break the code on purpose, one small change at a time, and see whether the tests notice.
 
   mutate.py MUTATIONS.json [--only TEXT] [--timeout SECONDS] [--strict] [--json] -- TEST COMMAND...
+  mutate.py --compare BEFORE.json AFTER.json
   mutate.py --restore
 
 MUTATIONS.json is a list of {"name", "file", "find", "replace"}. Paths are relative
 to the current directory. "find" must occur exactly once in the file.
 
+--compare checks two reports offline. Exit 1 for lost detections, 2 for incomplete evidence.
 --only selects mutations containing TEXT in their name (case insensitive).
 --strict treats timeouts and signal deaths as inconclusive (exit 2).
 --json prints a completed report on stdout and routes test output to stderr.
@@ -176,10 +178,60 @@ def load(source: Path, root: Path, only: str | None) -> list[tuple[str, Path, by
     return ready
 
 
+def compare(before: Path, after: Path) -> int:
+    """Compare the same changes under the same test command without touching the project."""
+    def read(path: Path) -> tuple[str, dict]:
+        try:
+            data = json.loads(path.read_text())
+            if not data["results"] or not isinstance(data["command_id"], str):
+                raise ValueError("missing run metadata")
+            indexed = {}
+            for row in data["results"]:
+                key = (row["file"], row["name"], row["change_id"])
+                if key in indexed:
+                    raise ValueError(f"duplicate mutation: {row['name']}")
+                code = row["returncode"]
+                if code is not None and type(code) is not int:
+                    raise ValueError("invalid returncode")
+                # A killed or timed-out process is never evidence of improvement.
+                indexed[key] = ("inconclusive" if code is None or code < 0 else
+                                "survived" if code == 0 else "caught")
+            return data["command_id"], indexed
+        except (KeyError, OSError, ValueError, TypeError) as e:
+            raise Unusable(f"cannot compare {path}: {e}. Regenerate both reports with --json.") from None
+
+    command, old = read(before)
+    other, new = read(after)
+    if command != other:
+        raise Unusable("use the same test command for both runs")
+    if old.keys() != new.keys():
+        raise Unusable("mutation lists or target contents differ. Rerun both suites on the same changes.")
+    gained = lost = uncertain = 0
+    for key, previous in old.items():
+        current = new[key]
+        if "inconclusive" in (previous, current):
+            uncertain += 1
+        elif previous == current:
+            continue
+        elif current == "caught":
+            gained += 1
+        else:
+            lost += 1
+        print(f"{key[0]} / {key[1]}: {previous} -> {current}")
+    print(f"{len(old)} compared, {gained} newly caught, {lost} lost, {uncertain} inconclusive.")
+    if uncertain:
+        return 2
+    return 1 if lost else 0
+
+
 def main(argv: list[str]) -> int:
     if argv in (["-h"], ["--help"]) or not argv:
         print(__doc__)
         return 0 if argv else 2
+    if argv[0] == "--compare":
+        if len(argv) != 3:
+            raise Unusable("usage: mutate.py --compare BEFORE.json AFTER.json")
+        return compare(Path(argv[1]), Path(argv[2]))
     for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
         signal.signal(s, on_signal)
     root = git_path("--show-toplevel")
@@ -249,10 +301,12 @@ def main(argv: list[str]) -> int:
             outcome = "caught"
         counts[outcome] += 1
         results.append({"name": name, "file": str(path.relative_to(root)),
+                        "change_id": digest(original) + digest(mutated),
                         "outcome": outcome, "returncode": code})
 
     if report_json:
-        print(json.dumps({"strict": strict, "counts": counts, "results": results}))
+        print(json.dumps({"strict": strict, "command_id": digest(json.dumps(command).encode()),
+                          "counts": counts, "results": results}))
     else:
         print("\n| What was broken | Tests |\n|---|---|")
         for result in results:
