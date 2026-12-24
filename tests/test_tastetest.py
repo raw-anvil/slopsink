@@ -176,6 +176,26 @@ class Tastetest(InTempRepo):
                 self.assertIn("Same verdict after swapping sides: 4 of 4", run.stdout)
                 self.assertEqual("went down" in run.stdout, winner == "old")
 
+    def test_judge_reserves_output_and_rejects_accidental_self_comparison(self):
+        self.make("old", "BAD", "--runs", "1")
+        self.make("new", "GOOD", "--runs", "1")
+        start = len(self.calls())
+        old, new = self.temp / "old", self.temp / "new"
+        alias = self.root / "alias"
+        alias.symlink_to(old, target_is_directory=True)
+        existing = self.write("saved", "keep")
+        (self.root / "link").symlink_to("absent")
+        for other, out in ((alias, "unused"), (new, "saved"), (new, "saved/v.json"), (new, "link")):
+            run = self.run_tool("judge", old, other, "--cases", "cases.json", "--out", out)
+            self.assertEqual(run.returncode, 2, run.stderr)
+            self.assertNotIn("Traceback", run.stderr)
+        self.assertEqual(len(self.calls()), start)
+        self.assertEqual(existing.read_text(), "keep")
+        self.assertFalse((self.root / "absent").exists())
+        run = self.run_tool("judge", old, new, "--cases", "cases.json", "--out", "nested/reports/v.json")
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertEqual(len(json.loads((self.root / "nested/reports/v.json").read_text())["rows"]), 4)
+
     def test_judge_is_not_told_which_is_which(self):
         self.make("old", "BAD")
         self.make("new", "GOOD")

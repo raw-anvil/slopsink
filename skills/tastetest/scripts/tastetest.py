@@ -341,6 +341,10 @@ def output_changed(info: dict, path: Path) -> bool:
 def judge(a: argparse.Namespace) -> int:
     cases, criteria = load_cases(a.cases)
     old, new = Path(a.old).resolve(), Path(a.new).resolve()
+    if not old.is_dir() or not new.is_dir():
+        raise CannotStart("judge needs two existing generation directories")
+    if old.samefile(new):
+        raise CannotStart("judge needs two distinct generation directories")
     if Path(a.out).exists():
         raise CannotStart(f"{a.out} already exists; choose a new --out")
     names, skipped, generation, recorded = [], [], [], []
@@ -444,19 +448,27 @@ def judge(a: argparse.Namespace) -> int:
             print(f"{name}: {row['winner'] or 'NO VERDICT'}", flush=True)
             return row
 
-        with ThreadPoolExecutor(a.jobs) as pool:
-            rows = list(pool.map(one, jobs))
+        data = {"trial_id": identity, "judge": a.model, "max_usd": a.max_usd, "criteria": criteria,
+                "skipped": skipped, "generation_cost": subtotal(recorded)}
+        if baseline:
+            data["baseline"] = {
+                label: {**subtotal([pair[index] for pair in generation]),
+                        "seconds": sum(pair[index]["seconds"] for pair in generation)}
+                for index, label in enumerate(("plain", "skill"))
+            }
+        # Reserve the exact destination before launching any billable verdicts.
+        out = Path(a.out)
+        try:
+            out.parent.mkdir(parents=True, exist_ok=True)
+            report_file = out.open("x", encoding="utf-8")
+        except OSError as exc:
+            raise CannotStart(f"cannot create verdict report {out}: {exc}") from None
+        with report_file:
+            with ThreadPoolExecutor(a.jobs) as pool:
+                data["rows"] = list(pool.map(one, jobs))
+            report_file.write(json.dumps(data, indent=1, ensure_ascii=False) + "\n")
     finally:
         shutil.rmtree(shots, ignore_errors=True)
-    data = {"trial_id": identity, "judge": a.model, "max_usd": a.max_usd, "criteria": criteria, "skipped": skipped, "rows": rows}
-    data["generation_cost"] = subtotal(recorded)
-    if baseline:
-        data["baseline"] = {
-            label: {**subtotal([pair[index] for pair in generation]),
-                    "seconds": sum(pair[index]["seconds"] for pair in generation)}
-            for index, label in enumerate(("plain", "skill"))
-        }
-    Path(a.out).write_text(json.dumps(data, indent=1, ensure_ascii=False) + "\n")
     print()
     return show(a)
 
