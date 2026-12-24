@@ -118,6 +118,37 @@ class Tastetest(InTempRepo):
             self.assertIn("0 old, 0 tie, 0 new, 0 split, 1 incomplete", run.stdout)
             self.assertIn("breaking-1 (incomplete", run.stdout)
 
+    def test_incomplete_pairs_cannot_hide_a_regression(self):
+        data = json.loads((REPO / "examples/tastetest/results/verdicts.json").read_text())
+        data["rows"] = data["rows"][:4]
+        for i, r in enumerate(data["rows"]):
+            r["usd"] = 0.01
+            for side in ("A", "B"):
+                r["verdict"][side]["correct"] = 3 if r[side] == "old" else (2 if i < 2 else 5)
+        for mode in ("missing", "same order"):
+            with self.subTest(mode):
+                last = data["rows"][2].copy()
+                if mode == "missing":
+                    last.update(verdict=None, winner=None)
+                data["rows"][3] = last
+                self.write("partial.json", json.dumps(data))
+                run = self.run_tool("show", "partial.json")
+                self.assertEqual(run.returncode, 1, run.stderr)
+                self.assertIn("$0.04", run.stdout)
+                self.assertIn("3.0 -> 2.0", run.stdout)
+                self.assertIn("went down", run.stdout)
+                self.assertIn("1 incomplete", run.stdout)
+
+    def test_skill_comparison_requires_actual_invocation(self):
+        self.make("old", "BAD")
+        self.make("new", "GOOD")
+        path = self.temp / "old/one-1/info.json"
+        path.write_text(json.dumps(json.loads(path.read_text()) | {"used_skill": False}))
+        run = self.judge()
+        self.assertEqual(run.returncode, 1, run.stderr)
+        self.assertIn("skill invocation", run.stdout)
+        self.assertEqual(len(self.rows()), 6)
+
     def test_position_bias_is_visible(self):
         self.make("old", "BAD")
         self.make("new", "GOOD")
