@@ -196,6 +196,35 @@ class Tastetest(InTempRepo):
         self.assertEqual(run.returncode, 0, run.stderr)
         self.assertEqual(len(json.loads((self.root / "nested/reports/v.json").read_text())["rows"]), 4)
 
+    def test_retry_from_first_saved_verdict(self):
+        self.make("old", "BAD", "--runs", "1")
+        self.make("new", "GOOD", "--runs", "1")
+        # Save the exact report available at the first progress message.
+        wrapper = self.write("capture.py", """import builtins, runpy, shutil, sys
+from pathlib import Path
+original = print
+def capture(*args, **kwargs):
+    if kwargs.get("flush") and not Path("first.json").exists():
+        shutil.copyfile("live.json", "first.json")
+    original(*args, **kwargs)
+builtins.print = capture
+runpy.run_path(sys.argv.pop(1), run_name="__main__")
+""")
+        args = ["judge", self.temp / "old", self.temp / "new", "--cases", "cases.json"]
+        env = {"PATH": f"{self.temp / 'bin'}{os.pathsep}{os.environ['PATH']}", "FAKE_LOG": str(self.log)}
+        live = self.run_script(wrapper, REPO / SCRIPT, *args, "--out", "live.json", env=env)
+        self.assertEqual(live.returncode, 0, live.stderr)
+        partial = self.run_tool("show", "first.json")
+        self.assertEqual(partial.returncode, 1, partial.stderr)
+        self.assertIn("1 of 4 verdicts", partial.stdout)
+        self.assertIn("Unfinished checkpoint", partial.stdout)
+        start = len(self.calls())
+        retry = self.run_tool(*args, "--retry", "first.json", "--out", "retry.json")
+        self.assertEqual(retry.returncode, 0, retry.stderr)
+        self.assertEqual(len(self.calls()) - start, 3)
+        self.assertIn("Costs may exclude", retry.stdout)
+        self.assertIn("4 of 4 verdicts, $0.04", retry.stdout)
+
     def test_judge_is_not_told_which_is_which(self):
         self.make("old", "BAD")
         self.make("new", "GOOD")

@@ -27,7 +27,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from decimal import Decimal
 from pathlib import Path
 
@@ -308,7 +308,7 @@ def saved_cap(record: dict) -> float:
     return cap
 
 
-def previous_rows(path: str, identity: str, names: list[tuple[str, dict]]) -> tuple[dict, float]:
+def previous_rows(path: str, identity: str, names: list[tuple[str, dict]]) -> tuple[dict, float, bool]:
     try:
         data = json.loads(Path(path).read_text())
         if data.get("trial_id") != identity:
@@ -324,7 +324,7 @@ def previous_rows(path: str, identity: str, names: list[tuple[str, dict]]) -> tu
                 raise ValueError("invalid prior cost")
             if type(row.get("unpriced", 0)) is not int or row.get("unpriced", 0) < 0:
                 raise ValueError("invalid unpriced call count")
-        return indexed, saved_cap(data)
+        return indexed, saved_cap(data), bool(data.get("checkpoint") or data.get("prior_interruption"))
     except (OSError, ValueError, TypeError, KeyError, AttributeError) as exc:
         raise CannotStart(f"cannot retry {path}: {exc}") from None
 
@@ -336,6 +336,19 @@ def output_changed(info: dict, path: Path) -> bool:
     if not info["made"] or "output_sha256" not in info:
         return False
     return hashlib.sha256(path.read_bytes()).hexdigest() != info["output_sha256"]
+
+
+def save_progress(out: Path, data: dict) -> None:
+    """Leave the last complete JSON snapshot readable if the writer is interrupted."""
+    draft = None
+    try:
+        with tempfile.NamedTemporaryFile(dir=out.parent, mode="w", encoding="utf-8", delete=False) as draft:
+            draft.write(json.dumps(data, indent=1, ensure_ascii=False) + "\n")
+        os.replace(draft.name, out)
+    except OSError as exc:
+        if draft is not None:
+            Path(draft.name).unlink(missing_ok=True)
+        raise CannotStart(f"cannot save progress to {out}: {exc}") from None
 
 
 def judge(a: argparse.Namespace) -> int:
@@ -403,7 +416,7 @@ def judge(a: argparse.Namespace) -> int:
                 if made.is_file():
                     shoot(made, dest) if made.suffix in (".html", ".htm") else shutil.copy(made, dest)
         identity = trial_id(shots, a.model, rubric, criteria, list(zip(names, generation)), skipped)
-        previous, prior_cap = previous_rows(a.retry, identity, names) if a.retry else ({}, 1.0)
+        previous, prior_cap, interrupted = previous_rows(a.retry, identity, names) if a.retry else ({}, 1.0, False)
         if a.max_usd is None:
             a.max_usd = min(1.0, prior_cap, *(saved_cap(info) for pair in generation for info in pair))
         reused = sum(r["verdict"] is not None for r in previous.values())
@@ -416,8 +429,6 @@ def judge(a: argparse.Namespace) -> int:
         def one(job: tuple[str, dict, str]) -> dict:
             name, case, first = job
             prior = previous.get((name, first))
-            if prior and prior["verdict"] is not None:
-                return prior
             second = "new" if first == "old" else "old"
             with tempfile.TemporaryDirectory(prefix="tastetest-") as t:
                 root = Path(t)
@@ -445,7 +456,6 @@ def judge(a: argparse.Namespace) -> int:
             if not verdict:
                 row["reply"] = reply  # keep what came back, so the failure can be explained
             row["winner"] = verdict and ("tie" if verdict["winner"] == "tie" else row[verdict["winner"]])
-            print(f"{name}: {row['winner'] or 'NO VERDICT'}", flush=True)
             return row
 
         data = {"trial_id": identity, "judge": a.model, "max_usd": a.max_usd, "criteria": criteria,
@@ -463,10 +473,28 @@ def judge(a: argparse.Namespace) -> int:
             report_file = out.open("x", encoding="utf-8")
         except OSError as exc:
             raise CannotStart(f"cannot create verdict report {out}: {exc}") from None
-        with report_file:
-            with ThreadPoolExecutor(a.jobs) as pool:
-                data["rows"] = list(pool.map(one, jobs))
-            report_file.write(json.dumps(data, indent=1, ensure_ascii=False) + "\n")
+        report_file.close()
+        if interrupted:
+            data["prior_interruption"] = True
+        data["rows"] = [
+            previous.get((name, first), {
+                "name": name, "case": case["id"], "A": first, "B": "new" if first == "old" else "old",
+                "verdict": None, "winner": None, "usd": 0, "unpriced": 0,
+            })
+            for name, case, first in jobs
+        ]
+        data["checkpoint"] = True
+        save_progress(out, data)
+        with ThreadPoolExecutor(a.jobs) as pool:
+            futures = {pool.submit(one, job): i for i, job in enumerate(jobs)
+                       if data["rows"][i]["verdict"] is None}
+            for future in as_completed(futures):
+                row = future.result()
+                data["rows"][futures[future]] = row
+                save_progress(out, data)
+                print(f"{row['name']}: {row['winner'] or 'NO VERDICT'}", flush=True)
+        del data["checkpoint"]
+        save_progress(out, data)
     finally:
         shutil.rmtree(shots, ignore_errors=True)
     print()
@@ -556,6 +584,10 @@ def show(a: argparse.Namespace) -> int:
 
 
 def report(data: dict, review: bool) -> int:
+    if data.get("checkpoint"):
+        print("Unfinished checkpoint. Confirm the judge has stopped before retrying.")
+    if data.get("checkpoint") or data.get("prior_interruption"):
+        print("Costs may exclude in-flight calls from an unfinished run.")
     keys = list(data["criteria"])
     pairs = group_pairs(data["rows"])
     rows = [r for pair in pairs.values() if complete_pair(pair) for r in pair]
@@ -602,7 +634,7 @@ def report(data: dict, review: bool) -> int:
         print("With skill minus no skill (points): " + ", ".join(deltas))
     if "correct" in keys and mean(rows, "new", "correct") < mean(rows, "old", "correct"):
         print("\"correct\" went down. Read those results before calling the new version better.")
-    return 0 if len(rows) == len(data["rows"]) and not data["skipped"] else 1
+    return 0 if len(rows) == len(data["rows"]) and not data["skipped"] and not data.get("checkpoint") else 1
 
 
 def trigger_cases(path: str) -> list[dict]:

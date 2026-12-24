@@ -99,7 +99,7 @@ If a paid judge run finished with missing verdicts, keep the files and repeat th
 python3 "$T" judge "$D/plain" "$D/skill" --cases "$C" --retry "$D/verdicts.json" --out "$D/retry.json" --max-usd 0.25
 ```
 
-Only missing orders are requested, up to two calls each. Ties, losses and split votes stay as recorded. The new total includes the original attempts. Use the same judge model setting, rubric, cases and generation folders. Rendered files must match too, so changing HTML screenshots require a fresh trial. Old reports without a trial ID still work with `show` but cannot be retried. This requires a saved report and does not recover a process interrupted before it wrote one.
+Only missing orders are requested, up to two calls each. Ties, losses and split votes stay as recorded. The new total includes the original attempts. Use the same judge model setting, rubric, cases and generation folders. Rendered files must match too, so changing HTML screenshots require a fresh trial. Old reports without a trial ID still work with `show` but cannot be retried. The judge saves a JSON checkpoint before launching calls and after each completed order. After an interruption, confirm the judge and its workers stopped, inspect the checkpoint with `show`, then use it with `--retry` and a fresh output. Calls in flight may have incurred charges missing from the report. Check remaining budget before retrying.
 
 ### Did the skill fire when it should?
 
