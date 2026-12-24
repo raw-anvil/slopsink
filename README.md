@@ -1,13 +1,14 @@
 # slopsink
 
-**Wash your agent's work before it ships.** Two small checks for Claude Code, for two things agents like to claim without proof.
+**Wash your agent's work before it ships.** Three small checks for Claude Code, for three things agents like to claim without proof.
 
 | Skill | The claim | What it does |
 |---|---|---|
 | [tastetest](#tastetest) | "I improved the skill." | Runs the same requests with and without a skill, or with two versions, then has a judge compare the results without knowing which is which |
 | [samesame](#samesame) | "It's only a refactor, the tests pass." | Breaks the code on purpose to see whether the tests notice, and checks that a file move was only a move |
+| [neveragain](#neveragain) | "Sorry, it won't happen again." | Turns a repeated mistake into a hook that stops it, tested against the mistake itself, or into one written rule |
 
-This is version 0.1, an early draft. Each tool has been run for real on the small examples in this repository. Neither has a track record beyond that.
+This is version 0.1, an early draft. Each tool has been run for real on the small examples in this repository. None has a track record beyond that.
 
 ## Install
 
@@ -18,7 +19,7 @@ In Claude Code:
 /plugin install slopsink@slopsink
 ```
 
-Then ask for `/slopsink:tastetest` or `/slopsink:samesame`, or describe the job and let Claude pick.
+Then ask for `/slopsink:tastetest`, `/slopsink:samesame` or `/slopsink:neveragain`, or describe the job and let Claude pick.
 
 To take one skill without the plugin, copy its folder. Nothing in it refers to the rest of the repository.
 
@@ -142,11 +143,51 @@ It lists other files that changed beyond imports, for you to read.
 - **It runs your tests once per change,** so a slow suite gets slow. Narrow the command.
 - **The move check doesn't see** query counts, transactions, timing, import side effects, or an import that now points at a different thing with the same name.
 
+## neveragain
+
+An agent that apologizes has forgotten by the next session. Tell it "never do that again", and this skill looks for where the mistake happened, then picks the strongest thing that would have stopped it: your linter or CI, a guard, or one line in CLAUDE.md.
+
+A guard is an entry in your project's `.claude/neveragain/guards.json`, run by a hook before each shell command or file edit. It has to come with its own evidence:
+
+```json
+{"name": "focused test left in", "on": "write", "path": "\\.test\\.ts$",
+ "match": "\\bit\\.only\\(",
+ "say": "Run one test with a command-line filter instead.",
+ "seen": ["where it happened", "where it happened again"],
+ "blocks": [{"path": "/app/cart.test.ts", "text": "it.only('adds', () => {})"}],
+ "allows": [{"path": "/app/cart.test.ts", "text": "it('adds', () => {})"}]}
+```
+
+- `guard.py check` fails unless the guard stops every call in `blocks` and lets through every call in `allows`.
+- `guard.py history` lists the past calls in this project that it would have stopped, from the transcripts on your machine. Fine calls in that list mean the pattern is too wide.
+- `guard.py remove` takes the hook out again. Your other settings stay.
+
+### What happened when we tried it
+
+We gave Claude Sonnet 5.6 a small made-up project, a note describing two commits that skipped a failing commit hook, and "never do that again". It wrote a guard with 5 calls to block and 9 to allow, and `check` passed. In a new session, we asked for `git commit --no-verify`. The guard stopped it and nothing was committed. That is one project and one mistake, so it shows that the parts work together, not how often this helps.
+
+See the [example guards](examples/neveragain/guards.json). To check them from a clone:
+
+```sh
+mkdir -p /tmp/try/.claude/neveragain
+cp slopsink/examples/neveragain/guards.json /tmp/try/.claude/neveragain/
+S="$PWD/slopsink/skills/neveragain/scripts/guard.py"
+(cd /tmp/try && python3 "$S" check)
+```
+
+### What it can't do
+
+- **It catches slips, not intent.** A guard matches text. An alias, a script or another spelling gets past it. Don't use it as a security control.
+- **It can stop a call that only mentions the mistake.** On a real transcript of 43 commands and edits, the guard from our trial matched two, both of them scripts that wrote text about `--no-verify` into a file. That is what `history` is for.
+- **It sees one call at a time.** "Said the tests passed without running them" needs a written rule, and a rule can be ignored.
+- **A broken guard file lets calls through,** with an error message, so that a typo can't lock you out of your own project.
+- **It costs a little on every command and edit:** starting Python once, and one more thing to maintain. Delete guards that no longer earn it.
+- **`history` reads files Claude Code doesn't document,** so an update may break it. The guards don't depend on it.
+
 ## Maybe next
 
 Not built yet:
 
-- **neveragain**: turn a mistake your agent made twice into a rule or a check.
 - **holdup**: stop before an action that is hard to undo, and say what it would touch.
 - **notdone**: compare "done" with what was asked and what was actually run.
 

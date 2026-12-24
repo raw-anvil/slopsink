@@ -6,7 +6,7 @@
     {
       "name": "slopsink",
       "source": "./",
-      "description": "tastetest: blind before-and-after tests for skills. samesame: mutation tests and Python move checks."
+      "description": "tastetest: blind before-and-after tests for skills. samesame: mutation tests and Python move checks. neveragain: guards against repeated mistakes."
     }
   ]
 }
