@@ -295,6 +295,8 @@ python3 "$N" status handoff --commit HEAD
 
 Both compare the original test snapshot with Git's stored bytes, paths, executable bits and symlink targets. Neither modifies the index or switches branches. A tested untracked file, a partially staged change or a line-ending filter can make the comparison stale. A match verifies file equality only. The commands do not execute tests again or verify remote deployment.
 
+To resume work, run `python3 "$N" list` from the Git root. It lists tasks in this worktree, with check numbers for gaps and a busy marker for active tasks. It scans working files at most once. Exit 0 means the inventory succeeded even with gaps. Use `status TASK` for a fresh pass/fail decision on one task. An unreadable record yields exit 2 while other tasks remain visible.
+
 An interrupted run stays unfinished. The foreground check inherits a per-task lock so another run cannot replace that result while the checker holds it. Wait for the checker to exit before retrying. Other tasks remain available.
 
 Labels, program names, results and digests stay under the local Git directory in `notdone/`. Use a new name for a different task. Checks run with your permissions. Review the output for skipped tests and missing assertions. A green status cannot prove the requirements were fully covered. The scan reads tracked and non-ignored untracked files and can be slow on large projects. It excludes service state and ignored files. See [limits and reporting](skills/notdone/SKILL.md).
