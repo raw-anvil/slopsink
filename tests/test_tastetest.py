@@ -126,6 +126,40 @@ class Tastetest(InTempRepo):
         self.assertNotIn("New: The 'Internal changes' section", run.stdout)
         self.assertEqual(self.calls(), [])
 
+    def test_saved_labels_and_scores_are_checked_offline(self):
+        path = REPO / "examples/tastetest/results/verdicts.json"
+        data = json.loads(path.read_text())
+        row = data["rows"][0]
+        row["winner"] = "old" if row["winner"] == "new" else "new"
+        self.write("conflict.json", json.dumps(data))
+        run = self.run_tool("show", "conflict.json")
+        self.assertEqual(run.returncode, 2)
+        self.assertIn("conflicts with A/B labels", run.stderr)
+        self.assertNotIn("| Case |", run.stdout)
+        for bad in (True, 2.9, 0, 6, "4.5"):
+            row["verdict"]["A"]["correct"] = bad
+            self.write("bad.json", json.dumps(data))
+            run = self.run_tool("show", "bad.json")
+            self.assertEqual(run.returncode, 2)
+            self.assertIn("A.correct", run.stderr)
+        self.assertEqual(self.calls(), [])
+
+    def test_tie_rule_deviation_is_visible_without_changing_votes(self):
+        data = json.loads((REPO / "examples/tastetest/results/verdicts.json").read_text())
+        data["rows"] = data["rows"][:2]
+        for row in data["rows"]:
+            v = row["verdict"]
+            v["A"] = dict(v["B"])
+            v["winner"] = "A" if row["A"] == "new" else "B"
+            row["winner"] = "new"
+        saved = self.write("review.json", json.dumps(data))
+        run = self.run_tool("show", "review.json")
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertEqual(run.stdout.count("scores meet the tie rule"), 2)
+        self.assertIn("1 new, 0 split", run.stdout)
+        self.assertEqual(json.loads(saved.read_text()), data)
+        self.assertEqual(self.calls(), [])
+
     def test_incomplete_pair_is_never_a_win(self):
         data = json.loads((REPO / "examples/tastetest/results/verdicts.json").read_text())
         data["rows"] = data["rows"][:2]

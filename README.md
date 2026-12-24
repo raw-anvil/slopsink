@@ -77,6 +77,8 @@ python3 skills/tastetest/scripts/tastetest.py show examples/tastetest/results/ve
 
 The table counts individual verdicts from complete pairs only. Costs include incomplete pairs. The pair summary counts each comparison once. In this example the old version won both orders once, the new version won both once, one pair tied twice and three split. A missing verdict makes a pair incomplete. `--review` shows the reasons for losses, splits, incomplete pairs and any drop in `correct`, with the A/B labels decoded for each verdict. These flags are for review and do not change the exit status.
 
+If a judge picks a winner despite meeting the tie rule, the report names the row and keeps the vote visible. A contradictory A/B mapping or invalid score makes the report unusable. The original verdicts file stays untouched.
+
 ### Did the skill fire when it should?
 
 After changing a description, test both requests that need the skill and nearby requests that should leave it alone. Replay the saved [trigger trial](examples/tastetest/results/triggers.json) for free:
