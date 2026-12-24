@@ -111,6 +111,8 @@ Each query gets one majority vote. Equal votes are split, and missing attempts m
 
 ### What it costs
 
+A missing CLI cost is unknown. New reports store the sum of known amounts in `usd` and count calls without a usable amount in `unpriced`. The full generation subtotal includes every available run record in both folders, even for skipped pairs. The baseline comparison shows a subset of that subtotal. Do not add it twice. Judging and trigger trials are separate. Older reports cannot distinguish missing charges from zero.
+
 Plan a fresh two-arm comparison offline. This command reads the case file without creating results or invoking Claude:
 
 ```sh

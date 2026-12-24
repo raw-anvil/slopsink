@@ -107,8 +107,26 @@ def skills_used(events: list[dict]) -> list[str]:
             for c in e["message"]["content"] if c.get("type") == "tool_use" and c["name"] == "Skill"]
 
 
-def cost(events: list[dict]) -> float:
-    return result(events).get("total_cost_usd") or 0.0
+def cost(events: list[dict]) -> dict:
+    """Keep reported spend separate from calls without a usable receipt."""
+    value = result(events).get("total_cost_usd")
+    if type(value) in (int, float) and math.isfinite(value) and value >= 0:
+        return {"usd": value, "unpriced": 0}
+    return {"usd": 0.0, "unpriced": 1}
+
+
+def subtotal(rows: list[dict]) -> dict:
+    return {"usd": sum(r["usd"] for r in rows),
+            "unpriced": sum(r.get("unpriced", 0) for r in rows)}
+
+
+def price(row: dict, digits: int = 2) -> str:
+    amount = f"${row['usd']:.{digits}f}"
+    count = row.get("unpriced", 0)
+    if not count:
+        return amount
+    extra = f"{count} unpriced call{'s' if count != 1 else ''}"
+    return f"{amount} reported + {extra}" if row["usd"] else extra
 
 
 def load_cases(path: str) -> tuple[dict[str, dict], dict[str, str]]:
@@ -209,7 +227,7 @@ def make(a: argparse.Namespace) -> int:
                 # A run that broke says nothing about the skill. One that finished without a file does.
                 "finished": bool(r) and not r.get("is_error"), "made": made.is_file(),
                 "used_skill": name in skills_used(events) if skill else bool(skills_used(events)),
-                "seconds": round(time.time() - start), "usd": cost(events),
+                "seconds": round(time.time() - start), **cost(events),
             }
             dest = out / f"{case['id']}-{n}"
             dest.mkdir()
@@ -218,12 +236,12 @@ def make(a: argparse.Namespace) -> int:
         (dest / "info.json").write_text(json.dumps(info, indent=1) + "\n")
         (dest / "log.jsonl").write_text("".join(json.dumps(e) + "\n" for e in events))
         state = "ok" if info["made"] and info["finished"] else "no file" if info["finished"] else "RUN FAILED"
-        print(f"{dest.name}: {state}, {info['seconds']}s, ${info['usd']:.3f}" + ("" if info["baseline"] or info["used_skill"] else ", skill NOT used"), flush=True)
+        print(f"{dest.name}: {state}, {info['seconds']}s, {price(info, 3)}" + ("" if info["baseline"] or info["used_skill"] else ", skill NOT used"), flush=True)
         return info
 
     with ThreadPoolExecutor(a.jobs) as pool:
         infos = list(pool.map(one, [(c, n) for n in range(1, a.runs + 1) for c in chosen]))
-    print(f"total ${sum(i['usd'] for i in infos):.2f}")
+    print(f"Generation: {price(subtotal(infos))}")
     return 0 if all(i["finished"] for i in infos) else 1
 
 
@@ -277,6 +295,8 @@ def previous_rows(path: str, identity: str, names: list[tuple[str, dict]]) -> di
         for row in rows:
             if type(row["usd"]) not in (float, int) or not math.isfinite(row["usd"]) or row["usd"] < 0:
                 raise ValueError("invalid prior cost")
+            if type(row.get("unpriced", 0)) is not int or row.get("unpriced", 0) < 0:
+                raise ValueError("invalid unpriced call count")
         return indexed
     except (OSError, ValueError, TypeError, KeyError, AttributeError) as exc:
         raise CannotStart(f"cannot retry {path}: {exc}") from None
@@ -287,11 +307,12 @@ def judge(a: argparse.Namespace) -> int:
     old, new = Path(a.old).resolve(), Path(a.new).resolve()
     if Path(a.out).exists():
         raise CannotStart(f"{a.out} already exists; choose a new --out")
-    names, skipped, generation = [], [], []
+    names, skipped, generation, recorded = [], [], [], []
     for name in sorted({d.name for side in (old, new) for d in side.iterdir() if (d / "info.json").is_file()}):
-        try:
-            pair = [json.loads((side / name / "info.json").read_text()) for side in (old, new)]
-        except FileNotFoundError:
+        paths = [side / name / "info.json" for side in (old, new)]
+        pair = [json.loads(path.read_text()) for path in paths if path.is_file()]
+        recorded.extend(pair)
+        if len(pair) != 2:
             skipped.append(f"{name}: only on one side")
             continue
         case = cases.get(pair[0]["case"])
@@ -325,6 +346,7 @@ def judge(a: argparse.Namespace) -> int:
     if baseline and not all(pair[0].get("baseline") for pair in generation):
         raise CannotStart("the old directory mixes baseline and skill runs")
     if not names:
+        print(f"Recorded generation cost: {price(subtotal(recorded))}")
         raise CannotStart("nothing to compare\n  " + "\n  ".join(skipped))
     rubric = (HERE.parent / "judge.md").read_text().strip()
 
@@ -366,14 +388,15 @@ def judge(a: argparse.Namespace) -> int:
                     "## Files\n" + files,
                     "Answer with this JSON and nothing else, with your scores in place of the zeros:\n" + json.dumps(shape | {"winner": "A, B or tie", "why": "one sentence"}),
                 ])
-                verdict, usd, reply = None, prior["usd"] if prior else 0.0, ""
+                verdict, reply = None, ""
+                charges = [prior] if prior else []
                 for _ in range(JUDGE_ATTEMPTS):
                     events = ask_claude(prompt, root, a, "Read", a.timeout)
-                    usd += cost(events)
+                    charges.append(cost(events))
                     reply = result(events).get("result") or ""
                     if verdict := read_verdict(reply, criteria):
                         break
-            row = {"name": name, "case": case["id"], "A": first, "B": second, "usd": usd, "verdict": verdict}
+            row = {"name": name, "case": case["id"], "A": first, "B": second, **subtotal(charges), "verdict": verdict}
             if not verdict:
                 row["reply"] = reply  # keep what came back, so the failure can be explained
             row["winner"] = verdict and ("tie" if verdict["winner"] == "tie" else row[verdict["winner"]])
@@ -385,9 +408,10 @@ def judge(a: argparse.Namespace) -> int:
     finally:
         shutil.rmtree(shots, ignore_errors=True)
     data = {"trial_id": identity, "judge": a.model, "criteria": criteria, "skipped": skipped, "rows": rows}
+    data["generation_cost"] = subtotal(recorded)
     if baseline:
         data["baseline"] = {
-            label: {"usd": sum(pair[index]["usd"] for pair in generation),
+            label: {**subtotal([pair[index] for pair in generation]),
                     "seconds": sum(pair[index]["seconds"] for pair in generation)}
             for index, label in enumerate(("plain", "skill"))
         }
@@ -483,13 +507,15 @@ def report(data: dict, review: bool) -> int:
     pairs = group_pairs(data["rows"])
     rows = [r for pair in pairs.values() if complete_pair(pair) for r in pair]
     received = sum(bool(r["verdict"]) for r in data["rows"])
+    if "generation_cost" in data:
+        print(f"Recorded generation cost (including skipped runs): {price(data['generation_cost'])}")
     if "baseline" in data:
         plain, skill = data["baseline"]["plain"], data["baseline"]["skill"]
         print("Old = no skill, new = with skill. Generation totals for compared pairs:")
-        print(f"${plain['usd']:.3f} -> ${skill['usd']:.3f}, {plain['seconds']}s -> {skill['seconds']}s summed across runs.")
+        print(f"{price(plain, 3)} -> {price(skill, 3)}, {plain['seconds']}s -> {skill['seconds']}s summed across runs.")
     for line in data["skipped"]:
         print(f"skipped {line}")
-    print(f"{received} of {len(data['rows'])} verdicts, ${sum(r['usd'] for r in data['rows']):.2f}. Cells are mean old -> new, out of 5.\n")
+    print(f"{received} of {len(data['rows'])} verdicts, {price(subtotal(data['rows']))}. Cells are mean old -> new, out of 5.\n")
     if len(rows) != len(data["rows"]):
         print(f"Scores and wins use only {len(rows) // 2} complete pairs. Costs include incomplete pairs.")
     if not rows:
@@ -563,7 +589,7 @@ def show_triggers(a: argparse.Namespace) -> int:
     if negatives:
         print(f"Valid runs: {unexpected}/{negatives} unexpected activations.")
     if all(type(r.get("usd")) in (int, float) for r in rows):
-        print(f"Reported cost: ${sum(r['usd'] for r in rows):.2f}")
+        print(f"Reported cost: {price(subtotal(rows))}")
     if any("attempts" not in r for r in rows):
         print("Legacy report: failed attempt counts unknown. Using recorded runs only.")
     return int(bool(totals["incomplete"]))
@@ -584,7 +610,7 @@ def triggers(a: argparse.Namespace) -> int:
         out = new_folder(a.out)
         print(f"{len(cases) * a.runs} runs with {a.model}, at most ${a.max_usd:g} each")
 
-        def one(job: tuple[int, int]) -> tuple[int, bool | None, float]:
+        def one(job: tuple[int, int]) -> tuple[int, bool | None, dict]:
             events = ask_claude(cases[job[0]]["query"], root, a, "Skill,Read", a.timeout, "--max-turns", "2")
             fired, r = name in skills_used(events), result(events)
             # Running out of turns is expected here. Any other error is a run that did not happen.
@@ -599,7 +625,7 @@ def triggers(a: argparse.Namespace) -> int:
         status = trigger_status(sum(fired), len(fired), c["should_trigger"], a.runs)
         right = None if status in ("split", "incomplete") else status == "ok"
         rows.append({**c, "fired": sum(fired), "runs": len(fired), "attempts": a.runs,
-                     "right": right, "status": status, "usd": sum(cost for j, _, cost in done if j == i)})
+                     "right": right, "status": status, **subtotal([charge for j, _, charge in done if j == i])})
     path = out / "triggers.json"
     path.write_text(json.dumps(rows, indent=1, ensure_ascii=False) + "\n")
     return show_triggers(argparse.Namespace(out=str(path)))
