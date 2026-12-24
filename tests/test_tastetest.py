@@ -414,6 +414,30 @@ class Tastetest(InTempRepo):
         self.assertIn("failures unknown", run.stdout)
         self.assertEqual(self.calls(), [])
 
+    def test_trigger_budget_and_label_conflicts_before_calls(self):
+        self.skill("GOOD")
+        cases = [dict(query="demo", should_trigger=True), dict(query="Demo", should_trigger=False)]
+        self.write("q.json", json.dumps(cases))
+        plan = ("plan", "--triggers", "--cases", "q.json", "--runs", "3", "--max-usd", "0.25")
+        run = self.run_script(SCRIPT, *plan, env={"PATH": ""})
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertIn("6 trigger calls", run.stdout)
+        self.assertIn("$1.50", run.stdout)
+        self.assertEqual(self.run_tool(*plan, "--only", "one").returncode, 2)
+        cases[1]["query"] = "demo"
+        self.write("q.json", json.dumps(cases))
+        for run in (self.run_tool(*plan), self.run_tool("triggers", "--skill", "skills/demo",
+                                                       "--cases", "q.json", "--out", "tr")):
+            self.assertEqual(run.returncode, 2)
+            self.assertIn("rows 1 and 2", run.stderr)
+        self.assertFalse((self.root / "tr").exists())
+        self.assertEqual(self.calls(), [])
+        self.write("legacy.json", json.dumps([dict(c, runs=1, fired=1, usd=0.1) for c in cases]))
+        audit = self.run_tool("show-triggers", "legacy.json")
+        self.assertEqual(audit.returncode, 2)
+        self.assertIn("$0.20", audit.stdout)
+        self.assertNotIn("right", audit.stdout)
+
     def test_bad_trigger_cases_never_spend_money(self):
         for cases in ([], [{"query": "demo", "should_trigger": "false"}]):
             self.write("bad.json", json.dumps(cases))
