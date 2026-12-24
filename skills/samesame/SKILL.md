@@ -40,6 +40,8 @@ The scripts need Python 3.10+, git, and macOS or Linux. Run them from the projec
 4. For every line that says **survived**, strengthen the tests and run again. For a quick iteration, add `--only TEXT` before `--` to match part of a mutation name regardless of case. Remove it before reporting full coverage. If a change cannot affect behaviour, say so instead of adding a test for it.
 5. If current behaviour looks like a bug, do not lock it in with a test. Tell the user.
 
+For Python unittest, replace `python3 -m unittest` after the separator with `python3 "${CLAUDE_SKILL_DIR}/scripts/run_unittest.py"` and keep the test names or discovery options. Pair it with `--strict` to separate assertion failures from import errors, runtime errors and runs with no active tests.
+
 Inspect the failure output. Some runners report both import errors and assertion failures with exit 1. Only a relevant test failure demonstrates coverage.
 
 If the run is killed, `mutate.py --restore` puts the file back. The next run does it too. Never use `git checkout` for this: it would throw away uncommitted work.
