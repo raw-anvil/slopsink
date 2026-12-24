@@ -148,8 +148,10 @@ for _ in range(500):
 
     def test_intent_to_add_is_not_a_staged_file(self):
         self.run_check("true")
-        self.write("future", "")
+        future = self.write("future", "")
         self.git("add", "-N", "future")
         self.assertEqual(self.status().returncode, 1)
+        self.assertEqual(self.check("status", "price", "--staged").returncode, 0)
+        future.unlink()
         self.assertEqual(self.check("status", "price", "--staged").returncode, 0)
         self.assertEqual(self.check("status", "price", "--commit", "no-such-ref").returncode, 2)

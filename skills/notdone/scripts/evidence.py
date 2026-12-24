@@ -58,8 +58,9 @@ def git_snapshot(commit: str | None) -> str:
     else:
         entries = git("ls-files", "--stage", "-z")
         # git add -N advertises an empty blob that a commit would not include.
-        intent = set(git("diff", "--no-ext-diff", "--name-only", "-z", "--diff-filter=A",
-                         "--ita-invisible-in-index").split(b"\0"))
+        diff = ("diff", "--cached", "--no-renames", "--no-ext-diff", "--name-only", "-z")
+        intent = set(git(*diff, "--ita-visible-in-index").split(b"\0"))
+        intent.difference_update(git(*diff, "--ita-invisible-in-index").split(b"\0"))
         print("Checking staged files")
     blobs = {}
     for entry in entries.split(b"\0"):
