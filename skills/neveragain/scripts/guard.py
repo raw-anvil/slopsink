@@ -126,27 +126,46 @@ def history(show_all: bool = False) -> int:
     guards = load(Path())
     config = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
     # Where Claude Code keeps transcripts. This is not a documented interface and may move.
-    folder = config / "projects" / re.sub(r"[^A-Za-z0-9]", "-", str(Path.cwd().resolve()))
+    project = Path.cwd().resolve()
+    folder = config / "projects" / re.sub(r"[^A-Za-z0-9]", "-", str(project))
+    excluded = 0
+    directories = {}
     calls = {}
     for file in folder.rglob("*.jsonl") if folder.is_dir() else []:
         for line in file.read_text(errors="replace").splitlines():
             try:
                 event = json.loads(line)
-                content = event["message"]["content"] if event.get("type") == "assistant" else []
+                if event.get("type") != "assistant":
+                    continue
+                # Distinct paths such as app-one and app_one share a transcript key.
+                cwd = event.get("cwd")
+                if isinstance(cwd, str) and cwd not in directories:
+                    try:
+                        directories[cwd] = Path(cwd).is_absolute() and Path(cwd).resolve().is_relative_to(project)
+                    except (OSError, RuntimeError, ValueError):
+                        directories[cwd] = False
+                if cwd is not None and (not isinstance(cwd, str) or not directories[cwd]):
+                    excluded += 1
+                    continue
+                content = event["message"]["content"]
                 for c in content:
                     if c.get("type") == "tool_use":
-                        calls[c["id"]] = (event.get("timestamp", "")[:16], c["name"], c["input"])
+                        calls[c["id"]] = (str(event.get("timestamp") or ""), c["name"], c["input"], cwd is None)
             except (ValueError, KeyError, TypeError, AttributeError):
                 continue
+    if excluded:
+        print(f"Skipped {excluded} assistant events with an outside or invalid working directory.")
     if not calls:
-        raise Unusable(f"no transcripts for this project in {folder}")
+        raise Unusable(f"no usable project calls in {folder}")
     relevant = [c for c in calls.values() if c[1] in MATCHER.split("|")]
-    print(f"{len(relevant)} past commands and edits in this project.")
+    print(f"{len(relevant)} past commands and edits in the project transcript folder.")
+    if unknown := sum(c[3] for c in relevant):
+        print(f"Review: {unknown} calls lack cwd. Project membership inferred from folder only.")
     for g in guards:
         # Full writes have no previous content in the transcript. Never consult
         # the current file to guess what it contained at the time of the call.
         hits, possible = [], []
-        for when, tool, call in relevant:
+        for when, tool, call, _ in relevant:
             if stops(g, tool, call, cwd=None):
                 (possible if tool == "Write" else hits).append((when, call))
         print(f"\n{g['name']}: would have stopped {len(hits)}")
@@ -158,7 +177,7 @@ def history(show_all: bool = False) -> int:
             ordered = sorted(group, key=lambda h: h[0])
             for when, call in ordered if show_all else ordered[-10:]:
                 text = call.get("command") or call.get("file_path") or ""
-                print(f"  {when}  {' '.join(text.split())[:140]}")
+                print(f"  {when[:16]}  {' '.join(text.split())[:140]}")
     return 0
 
 
