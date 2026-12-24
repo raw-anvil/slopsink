@@ -40,6 +40,7 @@
     "blocks": [{"path": "/app/cart.test.ts", "text": "it.only('adds', () => {})"}],
     "allows": [
       {"path": "/app/cart.test.ts", "text": "it('adds', () => {})"},
+      {"path": "/app/cart.test.ts", "before": "it.only('a')", "text": "it.only('a'); it('b')"},
       {"path": "/app/README.md", "text": "never commit it.only()"}
     ]
   }

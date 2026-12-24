@@ -50,6 +50,30 @@ class Guard(InTempRepo):
                 self.assertEqual(run.returncode, 1)
                 self.assertIn(message, run.stdout)
 
+    def test_check_rejects_unusable_examples_without_losing_other_results(self):
+        self.guards({**EXAMPLE[0], "match": "git", "allows": "git status"},
+                    {**EXAMPLE[1], "allows": [{"path": "x"}, {"path": "x", "text": "", "before": 3}]},
+                    {**EXAMPLE[0], "name": "working"})
+        run = self.run_script(SCRIPT, "check")
+        self.assertEqual(run.returncode, 1, run.stderr)
+        self.assertIn("array of examples", run.stdout)
+        self.assertIn("allows[0]", run.stdout)
+        self.assertIn("allows[1]", run.stdout)
+        self.assertIn("1 of 3", run.stdout)
+
+    def test_replay_matches_hook_when_editing_around_existing_matches(self):
+        old = "it.only('a')"
+        example = {"path": "x.test.ts", "before": old}
+        guard = {**EXAMPLE[1], "blocks": [dict(example, text=old + "; test.only('b')")],
+                 "allows": [dict(example, text=old + "; test('b')"), dict(example, text="")]}
+        self.install(guard)
+        run = self.run_script(SCRIPT, "check")
+        self.assertEqual(run.returncode, 0, run.stdout)
+        for kind, decision in (("blocks", "deny"), ("allows", None)):
+            for item in guard[kind]:
+                actual, _ = self.call("Edit", file_path=item["path"], old_string=old, new_string=item["text"])
+                self.assertEqual(actual, decision)
+
     def test_hook_stops_the_mistake_and_nothing_else(self):
         self.install()
         decision, reason = self.call("Bash", command="git commit --no-verify -m wip")
