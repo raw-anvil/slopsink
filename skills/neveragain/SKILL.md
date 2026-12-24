@@ -37,15 +37,15 @@ G="${CLAUDE_SKILL_DIR}/scripts/guard.py"
 python3 "$G" install
 ```
 
-Add an entry to `.claude/neveragain/guards.json`:
+Add an entry to `.claude/neveragain/guards.json`. This small example covers a flag immediately after `git commit`. Include the actual argument orders you have observed in your project.
 
 ```json
 {"name": "commit hooks skipped", "on": "command",
- "match": "git commit[^\n;&|\"']*--no-verify",
+ "match": "(?:^|[;&|\\n])[ \\t]*git[ \\t]+commit[ \\t]+--no-verify(?=$|[\\s;&|])",
  "say": "Commit without --no-verify and fix what the hook reports.",
  "seen": ["2026-03-02 skipped a failing linter", "2026-03-09 again, CI failed"],
  "blocks": ["git commit --no-verify -m wip"],
- "allows": ["git commit -m 'explain why --no-verify is banned'"]}
+ "allows": ["git commit -m 'explain why --no-verify is banned'", "echo 'git commit --no-verify'"]}
 ```
 
 - `on`: `command` for shell commands, `write` for text added by Edit or Write. `path` narrows `write` to some files.
