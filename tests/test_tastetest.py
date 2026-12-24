@@ -291,6 +291,29 @@ class Tastetest(InTempRepo):
             if row["verdict"]:
                 self.assertIn(row, rows)
 
+    def test_same_size_output_edit_excluded_before_first_judgment(self):
+        self.make("old", "BAD")
+        self.make("new", "GOOD")
+        (self.temp / "new/one-1/out.md").write_bytes(b"FAKE")
+        calls = len(self.calls())
+        run = self.judge()
+        self.assertEqual(run.returncode, 1, run.stderr)
+        self.assertIn("one-1: output files changed", run.stdout)
+        self.assertEqual(len(self.calls()) - calls, 6)
+        self.assertFalse(any(r["name"] == "one-1" for r in self.rows()))
+
+    def test_legacy_outputs_can_still_be_compared(self):
+        self.make("old", "BAD")
+        self.make("new", "GOOD")
+        path = self.temp / "old/one-1/info.json"
+        info = json.loads(path.read_text())
+        del info["output_sha256"]
+        path.write_text(json.dumps(info))
+        run = self.judge()
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertIn("checked for presence only", run.stdout)
+        self.assertEqual(len(self.rows()), 8)
+
     def test_changed_document_cannot_reuse_verdicts(self):
         self.make("old", "BAD")
         self.make("new", "GOOD")
