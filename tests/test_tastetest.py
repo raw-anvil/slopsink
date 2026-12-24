@@ -220,6 +220,40 @@ class Tastetest(InTempRepo):
         self.assertIn("2 of 3 right", run.stdout, run.stderr)
         self.assertIn(".claude/skills/other/SKILL.md", self.calls()[0]["files"])
 
+    def test_trigger_audit_recomputes_ties_and_failed_attempts_offline(self):
+        rows = [
+            dict(query="negative", should_trigger=False, fired=1, runs=2, right=True),
+            dict(query="positive", should_trigger=True, fired=1, runs=2, right=False),
+            dict(query="failed", should_trigger=False, fired=0, runs=1, attempts=2),
+            dict(query="missing", should_trigger=True, fired=0, runs=0, attempts=2),
+        ]
+        self.write("saved.json", json.dumps(rows))
+        run = self.run_tool("show-triggers", "saved.json")
+        self.assertEqual(run.returncode, 1, run.stderr)
+        self.assertIn("0 of 4 right, 2 split, 2 incomplete", run.stdout)
+        self.assertIn("1/3 unexpected activations", run.stdout)
+        self.assertIn("1/2 missed", run.stdout)
+        self.assertIn("failures unknown", run.stdout)
+        self.assertEqual(self.calls(), [])
+
+    def test_bad_trigger_cases_never_spend_money(self):
+        for cases in ([], [{"query": "demo", "should_trigger": "false"}]):
+            self.write("bad.json", json.dumps(cases))
+            run = self.run_tool("triggers", "--skill", "skills/demo", "--cases", "bad.json", "--out", "bad")
+            self.assertEqual(run.returncode, 2)
+        self.assertEqual(self.calls(), [])
+
+    def test_trigger_miss_and_false_positive_are_advisory(self):
+        self.skill("GOOD")
+        self.write("t.json", json.dumps([dict(query="demo", should_trigger=False),
+                                         dict(query="unrelated", should_trigger=True)]))
+        run = self.run_tool("triggers", "--skill", "skills/demo", "--cases", "t.json", "--out", "t")
+        self.assertEqual(run.returncode, 0, run.stderr)
+        rows = json.loads((self.root / "t/triggers.json").read_text())
+        self.assertEqual([r["status"] for r in rows], ["false positive", "miss"])
+        self.assertIn("Reported cost: $0.04", run.stdout)
+        self.assertIn("2/2 unexpected activations", run.stdout)
+
     def test_screenshots(self):
         page = self.write("page.html", "<!doctype html><meta charset=utf-8><p>hello")
         run = subprocess.run(["node", REPO / "skills/tastetest/scripts/shoot.mjs", page, self.temp / "shots"], capture_output=True, text=True)

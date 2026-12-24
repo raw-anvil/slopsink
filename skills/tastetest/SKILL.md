@@ -57,7 +57,7 @@ If the `description` changed, also check that the skill still triggers. `--rival
 python3 "$T" triggers --skill path/to/skill --cases triggers.json --rivals path/to/skills --out /tmp/tt/triggers
 ```
 
-`triggers.json` is a list of `{"query": "...", "should_trigger": true}`. Include near misses that should not trigger.
+`triggers.json` is a list of `{"query": "...", "should_trigger": true}`. Include near misses that should not trigger. Review the saved results offline with `python3 "$T" show-triggers /tmp/tt/triggers/triggers.json`. Report missed and unexpected activations separately. A tied query is split, and failed attempts make it incomplete. The saved `right` value is null in either case. A successful command does not imply good accuracy.
 
 ## Reading the numbers
 
