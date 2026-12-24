@@ -49,3 +49,27 @@ class Probes(InTempRepo):
             run = self.run_script(SCRIPT, "fee.py", expr, "--at", 1)
             self.assertEqual(run.returncode, 2, run.stdout)
             self.assertEqual(run.stdout, "")
+
+    def test_one_flag_can_hide_missing_boundary_coverage_for_the_other(self):
+        self.write("fee.py", "def free(n, *, member=False): return n >= 40\n")
+        self.write("check.py", "from fee import free\nassert free(40)\n")
+        for extra, expected in (([], ["caught"]), (["--split-by", "member"], ["caught", "survived"])):
+            run = self.run_script(SCRIPT, "fee.py", "n >= 40", "--at", 40, *extra)
+            self.assertEqual(run.returncode, 0, run.stderr)
+            self.write("changes.json", run.stdout)
+            result = self.run_script(MUTATE, "changes.json", "--strict", "--json", "--", sys.executable, "check.py")
+            rows = json.loads(result.stdout)["results"]
+            self.assertEqual([r["outcome"] for r in rows], expected)
+        self.assertIn("member=True", rows[1]["name"])
+        for name in ("n", "missing", "member()"):
+            run = self.run_script(SCRIPT, "fee.py", "n >= 40", "--at", 40, "--split-by", name)
+            self.assertEqual(run.returncode, 2)
+
+    def test_flag_probes_only_flip_the_selected_boolean_and_value(self):
+        self.write("fee.py", "def free(n, member): return n >= 40\n")
+        run = self.run_script(SCRIPT, "fee.py", "n >= 40", "--at", 39, 40, "--split-by", "member")
+        for change, pair in zip(json.loads(run.stdout), [(39, False), (39, True), (40, False), (40, True)], strict=True):
+            for n in (38, 39, 40, 41):
+                for member in (False, True, None):
+                    actual = eval(change["replace"], {"n": n, "member": member, "__builtins__": {}})
+                    self.assertEqual(actual != (n >= 40), (n, member) == pair)

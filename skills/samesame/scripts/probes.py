@@ -2,6 +2,7 @@
 """Generate a mutation list for a simple Python integer comparison.
 
   probes.py billing.py 'n >= 40' --at 0 39 40 41 100 > probes.json
+  probes.py billing.py 'n >= 40' --at 39 40 --split-by member
   probes.py shop/pricing.py 'goods >= FREE_SHIPPING_FROM' --at 4999 5000 5001
 
 Use reachable values for the variable at the comparison, after any adjustments.
@@ -16,11 +17,12 @@ import sys
 from pathlib import Path
 
 
-def probes(path: Path, condition: str, values: list[int]) -> list[dict]:
+def probes(path: Path, condition: str, values: list[int], split_by: str | None = None) -> list[dict]:
     source = path.read_bytes().decode("utf-8")
     if not condition or source.count(condition) != 1:
         raise ValueError("the comparison must appear exactly once as written")
-    node = next((n for n in ast.walk(ast.parse(source)) if isinstance(n, ast.Compare)
+    tree = ast.parse(source)
+    node = next((n for n in ast.walk(tree) if isinstance(n, ast.Compare)
                  and ast.get_source_segment(source, n) == condition), None)
     if not node or len(node.ops) != 1 or not isinstance(node.left, ast.Name):
         raise ValueError("choose a single comparison with a variable on the left")
@@ -30,11 +32,28 @@ def probes(path: Path, condition: str, values: list[int]) -> list[dict]:
     if not isinstance(node.ops[0], (ast.Gt, ast.GtE, ast.Lt, ast.LtE, ast.Eq, ast.NotEq)):
         raise ValueError("use a numeric comparison")
     variable = node.left.id
-    return [
-        {"name": f"flip {condition} at {variable}={value}", "file": str(path), "find": condition,
-         "replace": f"(({condition}) != ({variable} == {value}))"}
-        for value in dict.fromkeys(values)
-    ]
+    if split_by is not None:
+        parents = {child: parent for parent in ast.walk(tree) for child in ast.iter_child_nodes(parent)}
+        owner = node
+        while owner in parents and not isinstance(owner, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
+            owner = parents[owner]
+        if not isinstance(owner, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            raise ValueError("--split-by needs a comparison inside a function")
+        args = owner.args
+        params = {p.arg for p in args.posonlyargs + args.args + args.kwonlyargs}
+        if split_by not in params or split_by == variable:
+            raise ValueError("--split-by needs a separate boolean parameter of the enclosing function")
+    changes = []
+    for value in dict.fromkeys(values):
+        for flag in ((False, True) if split_by else (None,)):
+            name = f"flip {condition} at {variable}={value}"
+            selected = f"{variable} == {value}"
+            if split_by:
+                name += f", {split_by}={flag}"
+                selected += f" and {split_by} is {flag}"
+            changes.append({"name": name, "file": str(path), "find": condition,
+                            "replace": f"(({condition}) != ({selected}))"})
+    return changes
 
 
 def main() -> int:
@@ -42,9 +61,10 @@ def main() -> int:
     parser.add_argument("file", type=Path)
     parser.add_argument("condition")
     parser.add_argument("--at", nargs="+", required=True, type=int, metavar="INTEGER")
+    parser.add_argument("--split-by", metavar="FLAG", help="probe False and True separately for a boolean parameter")
     args = parser.parse_args()
     try:
-        print(json.dumps(probes(args.file, args.condition, args.at), indent=2, ensure_ascii=False))
+        print(json.dumps(probes(args.file, args.condition, args.at, args.split_by), indent=2, ensure_ascii=False))
     except (OSError, ValueError, SyntaxError) as exc:
         parser.error(str(exc))
     return 0
