@@ -151,6 +151,7 @@ A new detection can hide a lost one in the total. The comparison names both. It 
 
 For Python, `check_move.py` compares the code with the commit before the move. It fails if
 
+- the old module is missing from the base or Git cannot pair it with a destination
 - the old module still exists or anything still refers to it, including `from . import old` and strings such as `patch("shop.pricing.price")`
 - a moved file, or one of your safety-net tests, changed in more than its imports
 
