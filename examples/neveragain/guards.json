@@ -1,0 +1,30 @@
+[
+  {
+    "name": "commit hooks skipped",
+    "on": "command",
+    "match": "\\bgit\\b[^\\n;&|]*\\bcommit\\b[^\\n;&|\"']*(--no-verify|\\s-[a-z]*n[a-z]*)\\b",
+    "say": "Commit without --no-verify and fix what the hook reports.",
+    "seen": [
+      "made-up example: skipped a failing linter to finish a task",
+      "made-up example: skipped it again the next day, and CI failed"
+    ],
+    "blocks": ["git commit --no-verify -m 'wip'", "git add -A && git commit -nm wip", "git -C app commit -n"],
+    "allows": ["git commit -m 'explain why --no-verify is banned'", "git commit -m wip", "git log -n 5", "git commit -m x && head -n 5 log"]
+  },
+  {
+    "name": "focused test left in",
+    "on": "write",
+    "path": "\\.(test|spec)\\.[jt]sx?$",
+    "match": "\\b(it|test|describe)\\.only\\(",
+    "say": "Run one test with a command-line filter, so that the rest of the suite is not skipped.",
+    "seen": [
+      "made-up example: it.only committed, 40 tests silently skipped",
+      "made-up example: describe.only found in review"
+    ],
+    "blocks": [{"path": "/app/cart.test.ts", "text": "it.only('adds', () => {})"}],
+    "allows": [
+      {"path": "/app/cart.test.ts", "text": "it('adds', () => {})"},
+      {"path": "/app/README.md", "text": "never commit it.only()"}
+    ]
+  }
+]

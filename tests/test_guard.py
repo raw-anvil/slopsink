@@ -1,0 +1,114 @@
+import json
+import re
+import shutil
+import subprocess
+from pathlib import Path
+
+from helpers import ENV, REPO, InTempRepo
+
+SCRIPT = "skills/neveragain/scripts/guard.py"
+EXAMPLE = json.loads((REPO / "examples/neveragain/guards.json").read_text())
+
+
+class Guard(InTempRepo):
+    def guards(self, *guards):
+        self.write(".claude/neveragain/guards.json", json.dumps(guards))
+
+    def settings(self):
+        return json.loads((self.root / ".claude/settings.json").read_text())
+
+    def call(self, tool, **tool_input):
+        """Run the installed hook the way Claude Code does: its command line, through sh."""
+        command = self.settings()["hooks"]["PreToolUse"][-1]["hooks"][0]["command"]
+        event = json.dumps({"tool_name": tool, "tool_input": tool_input, "cwd": str(self.root)})
+        run = subprocess.run(["sh", "-c", command], input=event, cwd="/", env={**ENV, "CLAUDE_PROJECT_DIR": str(self.root)}, capture_output=True, text=True)
+        self.assertNotEqual(run.returncode, 2, "exit 2 would block the call")
+        out = json.loads(run.stdout)["hookSpecificOutput"] if run.stdout else {}
+        return out.get("permissionDecision"), out.get("permissionDecisionReason", run.stderr)
+
+    def install(self, *guards):
+        self.assertEqual(self.run_script(SCRIPT, "install").returncode, 0)
+        self.guards(*(guards or EXAMPLE))
+
+    def test_example_guards_pass_their_own_check(self):
+        self.guards(*EXAMPLE)
+        run = self.run_script(SCRIPT, "check")
+        self.assertEqual(run.returncode, 0, run.stdout)
+        self.assertIn("2 of 2", run.stdout)
+
+    def test_check_finds_guards_that_do_not_do_what_they_say(self):
+        good = EXAMPLE[0]
+        for change, message in (
+            ({"match": "nothing like it"}, "should block"),
+            ({"match": "git"}, "should allow"),
+            ({"blocks": []}, '"blocks" is empty'),
+            ({"allows": []}, '"allows" is empty'),
+        ):
+            with self.subTest(message):
+                self.guards({**good, **change})
+                run = self.run_script(SCRIPT, "check")
+                self.assertEqual(run.returncode, 1)
+                self.assertIn(message, run.stdout)
+
+    def test_hook_stops_the_mistake_and_nothing_else(self):
+        self.install()
+        decision, reason = self.call("Bash", command="git commit --no-verify -m wip")
+        self.assertEqual(decision, "deny")
+        self.assertIn("fix what the hook reports", reason)
+        self.assertEqual(self.call("Bash", command="git commit -m wip")[0], None)
+        self.assertEqual(self.call("Write", file_path="/x/notes.md", content="git commit --no-verify")[0], None)
+
+    def test_only_added_text_counts(self):
+        self.install()
+        old = "it.only('a')\n"
+        path = str(self.write("a.test.ts", old))
+        self.assertEqual(self.call("Edit", file_path=path, old_string="it('a')", new_string=old)[0], "deny")
+        self.assertEqual(self.call("Edit", file_path=path, old_string=old, new_string="it('a')")[0], None)
+        self.assertEqual(self.call("Edit", file_path=path, old_string=old, new_string=old + "// note")[0], None)
+        self.assertEqual(self.call("Write", file_path=path, content=old + "// note")[0], None)
+        self.assertEqual(self.call("Write", file_path=path, content=old * 2)[0], "deny")
+
+    def test_a_broken_or_missing_setup_never_locks_the_user_out(self):
+        self.install()
+        self.write(".claude/neveragain/guards.json", "[{")
+        decision, message = self.call("Bash", command="ls")
+        self.assertIsNone(decision)
+        self.assertIn("cannot use", message)
+        self.guards({**EXAMPLE[0], "match": "("})
+        self.assertIsNone(self.call("Bash", command="ls")[0])
+        shutil.rmtree(self.root / ".claude/neveragain")
+        self.assertIsNone(self.call("Bash", command="ls")[0])
+
+    def test_install_keeps_other_settings_and_remove_undoes_it(self):
+        other = {"matcher": "Bash", "hooks": [{"type": "command", "command": "mine"}]}
+        before = {"permissions": {"deny": ["Read(.env)"]}, "hooks": {"PreToolUse": [other], "Stop": []}}
+        self.write(".claude/settings.json", json.dumps(before))
+        self.install()
+        self.run_script(SCRIPT, "install")
+        after = self.settings()
+        self.assertEqual(after["permissions"], before["permissions"])
+        self.assertEqual(after["hooks"]["PreToolUse"][0], other)
+        self.assertEqual(len(after["hooks"]["PreToolUse"]), 2)
+        self.assertEqual(self.run_script(SCRIPT, "remove").returncode, 0)
+        self.assertEqual(self.settings(), before)
+        self.assertTrue((self.root / ".claude/neveragain/guards.json").exists())
+
+    def test_unreadable_settings_are_left_alone(self):
+        path = self.write(".claude/settings.json", "{ // comment\n}")
+        self.assertEqual(self.run_script(SCRIPT, "install").returncode, 2)
+        self.assertEqual(path.read_text(), "{ // comment\n}")
+
+    def test_history_counts_past_calls_once(self):
+        self.guards(*EXAMPLE)
+        config = self.root.parent / "config"
+        folder = config / "projects" / re.sub(r"[^A-Za-z0-9]", "-", str(self.root))
+        folder.mkdir(parents=True)
+        bad = {"type": "tool_use", "id": "1", "name": "Bash", "input": {"command": "git commit --no-verify"}}
+        fine = {"type": "tool_use", "id": "2", "name": "Bash", "input": {"command": "ls"}}
+        lines = [{"type": "assistant", "timestamp": "2026-01-02T03:04:05Z", "message": {"content": [c]}} for c in (bad, bad, fine)]
+        text = "\n".join(map(json.dumps, lines)) + "\nnot json\n"
+        Path(folder, "a.jsonl").write_text(text)
+        run = self.run_script(SCRIPT, "history", env={"CLAUDE_CONFIG_DIR": str(config)})
+        self.assertIn("2 past commands", run.stdout, run.stderr)
+        self.assertIn("commit hooks skipped: would have stopped 1", run.stdout)
+        self.assertIn("focused test left in: would have stopped 0", run.stdout)
