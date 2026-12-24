@@ -200,6 +200,8 @@ python3 "$S/mutate.py" mutations.json --strict -- python3 "$S/run_unittest.py" t
 
 This optional runner returns 1 for assertion failures and 2 for errors, early exits while loading tests, unexpected successes or a run without a passing test or failing assertion. Errors take priority over failures. Read the log to check what the failing assertion actually proves.
 
+If the original bytes are already back when the test command ends, both modes mark the result inconclusive (`reset: true`) regardless of exit code. Check for setup steps that regenerate the file. Run those before mutation or target the generator instead. A temporary rewrite undone before the command exits can still go unnoticed.
+
 The mutation script itself exits 2 if anything is inconclusive, 1 for survivors only, and 0 when every mutation was caught.
 
 When two selected mutations produce identical bytes in the same file, the first runs and the duplicate is reported on stderr. Comparisons reject repeated changes and inconsistent counts or outcomes. Regenerate affected reports before comparing.
