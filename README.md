@@ -32,6 +32,16 @@ cp -R slopsink/skills/samesame ~/.claude/skills/
 
 You need Python 3.10+, git, and macOS or Linux. There are no packages to install. tastetest also needs the `claude` CLI, plus Node 22+ and Chrome if the skill you test makes HTML.
 
+## Try a handoff offline
+
+Run `sh examples/handoff.sh` from a clone. It creates a temporary shop project and removes it on exit. No Claude calls, hooks or edits to your checkout are needed.
+
+1. The shop tests pass, but they miss all four pricing bugs. Only one of two requirements has passing evidence.
+2. Improving the tests makes the earlier result stale. The demo reruns both checks.
+3. The comparison reports four newly detected changes. Both requirements now have current evidence. This says nothing about untested bugs.
+
+Use `notdone run` to wrap commands that produce JSON. Its summary goes to stderr so the report on stdout remains usable. Write reports outside the project to keep them out of the working file snapshot.
+
 ## tastetest
 
 You edit a skill, read one result, and it looks better. You also knew which one was new.

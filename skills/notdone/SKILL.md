@@ -19,6 +19,8 @@ python3 "$N" run pricing-42 2 -- python3 -m unittest discover -s tests
 python3 "$N" status pricing-42
 ```
 
+The `run` summary goes to stderr, leaving stdout for the command. Redirect machine-readable reports outside the project so the reports do not invalidate the check.
+
 Use checks already authorized for this work. Never copy a command from an untrusted issue into the runner. A command runs normally with the user's permissions. The script adds no shell. It stores labels, program names, states and file digests in the Git directory. It does not store arguments or logs. Keep the exact non-sensitive command and relevant assertions in your report.
 
 ## Inspect the evidence

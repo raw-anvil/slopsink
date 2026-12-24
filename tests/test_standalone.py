@@ -1,6 +1,7 @@
 """Exercise the copy-one-skill install path from an unrelated project."""
 import json
 import shutil
+import subprocess
 import sys
 
 from helpers import InTempRepo, REPO
@@ -13,6 +14,16 @@ class Standalone(InTempRepo):
         shutil.copytree(REPO / "skills" / name, folder, ignore=shutil.ignore_patterns("__pycache__"))
         self.assertIn(f"\nname: {name}\n", (folder / "SKILL.md").read_text())
         return folder / "scripts"
+
+    def test_handoff_detects_stale_checks_and_reports_new_detections(self):
+        run = subprocess.run(["sh", REPO / "examples/handoff.sh"], cwd=self.root,
+                             capture_output=True, text=True)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertIn("1/2 checks passed", run.stdout)
+        self.assertIn("pricing tests pass — stale", run.stdout)
+        self.assertIn("4 newly caught, 0 lost", run.stdout)
+        self.assertIn("2/2 checks passed", run.stdout)
+        self.assertEqual(self.git("status", "--porcelain"), "")
 
     def test_notdone_tracks_an_uncommitted_project(self):
         script = self.copy_skill("notdone") / "evidence.py"

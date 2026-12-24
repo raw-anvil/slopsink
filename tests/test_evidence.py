@@ -64,6 +64,11 @@ class Evidence(InTempRepo):
         self.assertNotIn("private-arg", (self.root / ".git/notdone/release.json").read_text())
         self.assertEqual(self.check("init", "release", "overwrite").returncode, 2)
 
+    def test_check_output_is_still_machine_readable(self):
+        result = self.run_check(sys.executable, "-c", "print('[1,2]')")
+        self.assertEqual(result.stdout, "[1,2]\n")
+        self.assertIn("total — passed", result.stderr)
+
     def test_invalid_task_or_index_never_runs_command(self):
         self.assertEqual(self.check("init", "../other", "bad").returncode, 2)
         self.assertEqual(self.check("run", "price", "0", "--", "touch", "marker").returncode, 2)
