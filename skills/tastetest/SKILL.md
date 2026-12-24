@@ -7,7 +7,7 @@ description: Measure whether a skill helps compared with the same model without 
 
 Compare a skill against no skill or an earlier version on the same requests, judged blind. Needs the `claude` CLI, Python 3.10+, and git for `--ref`. Skills that make HTML also need Node 22+ and Chrome.
 
-**This spends the user's money.** One comparison is `cases x runs x 2` generations plus as many verdicts. Before starting, tell the user the number of runs and the cap (`--max-usd` for each, default $1), and wait for a yes.
+**Generating and judging cost money.** Before a fresh comparison, run `python3 "${CLAUDE_SKILL_DIR}/scripts/tastetest.py" plan --cases cases.json` with the intended `--runs`, `--only` and `--max-usd` options. This is free. Count both orders and one possible retry per verdict. Include any separate trigger calls. Confirm the scope and budget with the user unless already authorized. Keep the per-call cap consistent on all paid commands.
 
 ## Reviewing saved results
 

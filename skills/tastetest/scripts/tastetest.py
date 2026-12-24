@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Run two versions of a skill on the same requests and judge the results blind.
 
+  tastetest.py plan     --cases CASES.json [--runs N] [--only ID ...] [--max-usd USD]
   tastetest.py make     (--skill DIR | --baseline) --cases CASES.json --out DIR [--ref COMMIT]
   tastetest.py judge    OLD_DIR NEW_DIR --cases CASES.json --out VERDICTS.json
   tastetest.py show     VERDICTS.json [--review]
@@ -16,6 +17,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import os
 import random
 import re
@@ -26,6 +28,7 @@ import sys
 import tempfile
 import time
 from concurrent.futures import ThreadPoolExecutor
+from decimal import Decimal
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -112,8 +115,15 @@ def load_cases(path: str) -> tuple[dict[str, dict], dict[str, str]]:
     try:
         data = json.loads(Path(path).read_text())
         cases = {c["id"]: c for c in data["cases"]}
+        if not cases:
+            raise ValueError("expected at least one case")
         for c in cases.values():
-            c["prompt"], c["facts"]
+            if not isinstance(c["prompt"], str) or not isinstance(c["facts"], list):
+                raise ValueError("expected a prompt string and a list of facts")
+            if not isinstance(c["output"], str) or c["output"].casefold() in (
+                "", ".", "..", "info.json", "log.jsonl", ".claude"
+            ):
+                raise ValueError(f"unusable output name: {c['output']!r}")
             if not re.fullmatch(r"[\w-]+", c["id"]) or Path(c["output"]).name != c["output"]:
                 raise ValueError(f"case {c['id']}: id must be letters, digits, - or _, and output a plain file name")
     except (OSError, ValueError, KeyError, TypeError) as e:
@@ -139,11 +149,32 @@ def without_skill(tools: str) -> str:
     return ",".join(t for t in re.split(r"[,\s]+", tools) if t and t.lower() != "skill")
 
 
-def make(a: argparse.Namespace) -> int:
+def select_cases(a: argparse.Namespace) -> list[dict]:
     cases, _ = load_cases(a.cases)
     if unknown := set(a.only or []) - set(cases):
         raise CannotStart(f"no such case: {', '.join(sorted(unknown))}")
-    chosen = [c for c in cases.values() if not a.only or c["id"] in a.only]
+    return [c for c in cases.values() if not a.only or c["id"] in a.only]
+
+
+JUDGE_ATTEMPTS = 2
+
+
+def plan(a: argparse.Namespace) -> int:
+    chosen = select_cases(a)
+    pairs = len(chosen) * a.runs
+    generations = pairs * 2
+    verdicts = pairs * 2
+    calls = generations + verdicts * JUDGE_ATTEMPTS
+    cap = Decimal(str(a.max_usd))
+    print("Selected: " + ", ".join(c["id"] for c in chosen))
+    print(f"{pairs} pairs, {generations} generations, {verdicts} verdicts in both orders.")
+    print(f"{generations + verdicts} calls without retries, up to {calls} including judge retries.")
+    print(f"Configured maximum: ${calls * cap} at ${cap} per call. Trigger tests are separate.")
+    return 0
+
+
+def make(a: argparse.Namespace) -> int:
+    chosen = select_cases(a)
     skill = Path(a.skill).resolve() if a.skill else None
     tools = a.tools
     name = None
@@ -260,7 +291,7 @@ def judge(a: argparse.Namespace) -> int:
         raise CannotStart("the old directory mixes baseline and skill runs")
     if not names:
         raise CannotStart("nothing to compare\n  " + "\n  ".join(skipped))
-    print(f"{len(names) * 2} verdicts with {a.model}, at most ${a.max_usd:g} per attempt, two attempts each")
+    print(f"{len(names) * 2} verdicts with {a.model}, at most ${a.max_usd:g} per attempt, up to {JUDGE_ATTEMPTS} attempts each")
 
     shots = Path(tempfile.mkdtemp(prefix="tastetest-shots-"))
     try:
@@ -292,7 +323,7 @@ def judge(a: argparse.Namespace) -> int:
                     "Answer with this JSON and nothing else, with your scores in place of the zeros:\n" + json.dumps(shape | {"winner": "A, B or tie", "why": "one sentence"}),
                 ])
                 verdict, usd, reply = None, 0.0, ""
-                for _ in range(2):
+                for _ in range(JUDGE_ATTEMPTS):
                     events = ask_claude(prompt, root, a, "Read", a.timeout)
                     usd += cost(events)
                     reply = result(events).get("result") or ""
@@ -505,14 +536,20 @@ def triggers(a: argparse.Namespace) -> int:
 def main() -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="command", required=True)
-    for name, run in (("make", make), ("judge", judge), ("triggers", triggers)):
+    for name, run in (("plan", plan), ("make", make), ("judge", judge), ("triggers", triggers)):
         s = sub.add_parser(name)
         s.set_defaults(run=run)
         s.add_argument("--cases", required=True)
+        s.add_argument("--max-usd", type=float, default=1.0, help="spending cap for each claude run")
+        if name != "judge":
+            s.add_argument("--runs", type=int, default=2, help="runs of each case")
+        if name in ("plan", "make"):
+            s.add_argument("--only", nargs="+", metavar="ID")
+        if name == "plan":
+            continue
         s.add_argument("--out", required=True)
         s.add_argument("--model", default="sonnet")
         s.add_argument("--jobs", type=int, default=4, help="runs at once")
-        s.add_argument("--max-usd", type=float, default=1.0, help="spending cap for each claude run")
         s.add_argument("--timeout", type=int, default=900, help="seconds for each claude run")
         if name == "judge":
             s.add_argument("old")
@@ -525,9 +562,7 @@ def main() -> int:
         else:
             s.add_argument("--skill", required=True)
         s.add_argument("--ref", help="git commit, tag or branch; default is the folder as it is on disk")
-        s.add_argument("--runs", type=int, default=2, help="runs of each case")
         if name == "make":
-            s.add_argument("--only", nargs="+", metavar="ID")
             s.add_argument("--tools", default="Skill,Read,Write,Edit,Glob,Grep", help="tools the skill may use without asking; add Bash only for skills you trust")
         else:
             s.add_argument("--rivals", help="folder of other skills to compete with")
@@ -541,7 +576,11 @@ def main() -> int:
     a = p.parse_args()
     if getattr(a, "runs", 1) < 1 or getattr(a, "jobs", 1) < 1:
         raise CannotStart("--runs and --jobs must be positive")
-    if a.command not in ("show", "show-triggers") and not shutil.which("claude"):
+    if hasattr(a, "max_usd") and (not math.isfinite(a.max_usd) or a.max_usd <= 0):
+        raise CannotStart("--max-usd must be finite and positive")
+    if getattr(a, "timeout", 1) <= 0:
+        raise CannotStart("--timeout must be positive")
+    if a.command in ("make", "judge", "triggers") and not shutil.which("claude"):
         raise CannotStart("the claude command is not on PATH")
     return a.run(a)
 

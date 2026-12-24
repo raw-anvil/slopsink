@@ -89,6 +89,14 @@ Each query gets one majority vote. Equal votes are split, and missing attempts m
 
 ### What it costs
 
+Plan a fresh two-arm comparison offline. This command reads the case file without creating results or invoking Claude:
+
+```sh
+python3 skills/tastetest/scripts/tastetest.py plan --cases examples/tastetest/cases.json --runs 1 --max-usd 0.25
+```
+
+For two cases this gives eight calls without retries and up to twelve with judge retries, a configured maximum of $3. Use the same `--runs` and optional `--only` on both generation commands and the same `--max-usd` on all three paid commands. The plan assumes fresh outputs and excludes trigger tests.
+
 One comparison is cases × runs × 2 documents, plus as many verdicts. The table above cost **$0.79**: $0.46 to write and $0.33 to judge. Longer documents, HTML screenshots and larger models cost more. Every `claude` run has a cap, $1 unless you change `--max-usd`.
 
 ### What it can't do
