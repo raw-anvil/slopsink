@@ -36,7 +36,7 @@ Use a foreground check. If the wrapper stops, the command can still be running. 
 
 Before claiming that a commit was tested, compare the tested snapshot to the exact files that will ship. Use `python3 "$N" status pricing-42 --staged` for the complete Git index, or `python3 "$N" status pricing-42 --commit HEAD` for a commit. These commands do not stage, check out or rerun anything. Partial staging can leave the working copy green and the index stale. Explain the difference instead of staging unrelated edits to make the check pass.
 
-The snapshot covers tracked and non-ignored untracked working files, including executable flags and symlink targets. The Git comparisons use raw blob bytes. Line-ending conversions, clean filters or untracked files can cause a mismatch. The snapshot does not capture external symlink contents, ignored files, services, dependencies or transient changes reverted during the command. Submodules need separate verification. Reading all working files may be expensive in large repositories.
+The snapshot covers tracked and non-ignored untracked working files, including executable flags and symlink targets. When a file becomes a directory, the snapshot follows its new non-ignored files. When a directory becomes a symlink, only the link target path is recorded at that location. The Git comparisons use raw blob bytes. Line-ending conversions, clean filters or untracked files can cause a mismatch. The snapshot does not capture external symlink contents, ignored files, services, dependencies or transient changes reverted during the command. Submodules need separate verification. Reading all working files may be expensive in large repositories.
 
 ## Report
 

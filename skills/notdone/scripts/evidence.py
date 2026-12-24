@@ -31,8 +31,11 @@ def git(*args: str) -> bytes:
 def snapshot() -> str:
     """Hash working bytes, not the index. Staging or committing alone is harmless."""
     names = git("ls-files", "-z", "-co", "--exclude-standard").split(b"\0")
+    # The index still lists former files replaced by directories and descendants
+    # of directories replaced by symlinks. Let Git identify those obsolete paths.
+    deleted = git("diff-files", "--no-renames", "--name-only", "--diff-filter=D", "-z").split(b"\0")
     total = hashlib.sha256()
-    for name in sorted(set(names) - {b""}):
+    for name in sorted(set(names).difference(deleted, {b""})):
         path = Path(os.fsdecode(name))
         if path.is_symlink():
             kind, digest = b"L", hashlib.sha256(os.readlink(name))

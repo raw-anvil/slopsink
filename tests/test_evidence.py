@@ -181,3 +181,29 @@ for _ in range(500):
             self.assertEqual(listing.returncode, 2)
             self.assertIn("price", listing.stderr)
             self.assertIn("other — 0/1", listing.stdout)
+
+    def test_file_to_directory_refactor_is_stable_across_staging(self):
+        self.source.unlink()
+        nested = self.write("price.py/current", "price = 5")
+        run = self.run_check("grep", "5", "price.py/current")
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertEqual(self.check("status", "price", "--staged").returncode, 1)
+        self.git("add", "-A")
+        self.assertEqual(self.status().returncode, 0)
+        self.assertEqual(self.check("status", "price", "--staged").returncode, 0)
+        nested.write_text("price = 6")
+        self.assertEqual(self.status().returncode, 1)
+
+    def test_old_index_paths_do_not_follow_a_replacement_symlink(self):
+        self.write("config/current", "v1")
+        self.commit()
+        folder = self.root / "config"
+        folder.rename(self.root / "cache")
+        folder.symlink_to("cache")
+        self.assertEqual(self.run_check("test", "-L", "config").returncode, 0)
+        self.git("add", "-A")
+        self.assertEqual(self.status().returncode, 0)
+        self.assertEqual(self.check("status", "price", "--staged").returncode, 0)
+        folder.unlink()
+        folder.symlink_to("other")
+        self.assertEqual(self.status().returncode, 1)
