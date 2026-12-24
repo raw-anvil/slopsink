@@ -137,6 +137,27 @@ class Guard(InTempRepo):
         self.assertIn("commit hooks skipped: would have stopped 1", run.stdout)
         self.assertIn("focused test left in: would have stopped 0", run.stdout)
 
+    def test_history_filters_outside_events_before_deduplicating(self):
+        self.guards(*EXAMPLE)
+        config = self.root.parent / "config"
+        folder = config / "projects" / re.sub(r"[^A-Za-z0-9]", "-", str(self.root))
+        folder.mkdir(parents=True)
+        def event(cwd, label, key):
+            call = dict(type="tool_use", id=key, name="Bash", input={"command": f"git commit -n -m {label}"})
+            return dict(type="assistant", cwd=cwd, message={"content": [call]})
+        rows = [event(str(self.root / "src"), "inside", "1"),
+                event(str(self.root) + "-other", "outside", "1"),
+                event(str(self.root / ".." / "elsewhere"), "foreign", "2"),
+                event(None, "older", "3")]
+        (folder / "events.jsonl").write_text("\n".join(map(json.dumps, rows)))
+        run = self.run_script(SCRIPT, "history", "--all", env={"CLAUDE_CONFIG_DIR": str(config)})
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertIn("would have stopped 2", run.stdout)
+        self.assertIn("-m inside", run.stdout)
+        self.assertIn("lack cwd", run.stdout)
+        self.assertNotIn("-m outside", run.stdout)
+        self.assertNotIn("foreign", run.stdout)
+
     def test_overlapping_allow_is_advisory(self):
         self.guards(dict(name="first", on="command", match="alpha", say="avoid alpha",
                          blocks=["alpha"], allows=["beta"]),

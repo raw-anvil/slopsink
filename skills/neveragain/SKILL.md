@@ -63,7 +63,7 @@ python3 "$G" check
 python3 "$G" history
 ```
 
-Run `status` from the plugin copy. It inspects registrations and script drift without executing the installed copy. It cannot prove a live session loaded the hook. A passing `check` only validates the examples, even if the hook is absent. `check` must pass. `history` reads this project's local transcripts and shows the latest ten matches per guard and category. Use `history --all` when truncated. Review examples allowed by one guard but stopped by another. Full-file Write matches are uncertain because the previous content is unknown. Report them separately. If it holds calls that were fine, narrow the pattern and add them to `allows`. If the original mistake is missing, find out why.
+Run `status` from the plugin copy. It inspects registrations and script drift without executing the installed copy. It cannot prove a live session loaded the hook. A passing `check` only validates the examples, even if the hook is absent. `check` must pass. `history` reads this project's local transcripts and shows the latest ten matches per guard and category. Use `history --all` when truncated. History skips events whose recorded working directory is outside this project or invalid. Directory names can map to the same transcript folder. When cwd is missing, confirm the calls belong to this project before treating them as repeated mistakes. Review examples allowed by one guard but stopped by another. Full-file Write matches are uncertain because the previous content is unknown. Report them separately. If it holds calls that were fine, narrow the pattern and add them to `allows`. If the original mistake is missing, find out why.
 
 The hook starts working in a new session.
 
