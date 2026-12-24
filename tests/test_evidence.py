@@ -97,6 +97,9 @@ for _ in range(500):
             self.assertTrue((self.root / ".git/ready").exists())
             wrapper.kill()
             wrapper.wait(timeout=5)
+            listing = self.check("list")
+            self.assertIn("price — busy", listing.stdout)
+            self.assertIn("other — 0/1", listing.stdout)
             retry = self.run_check("true")
             self.assertEqual(retry.returncode, 2, retry.stderr)
             self.assertIn("still running", retry.stderr)
@@ -155,3 +158,26 @@ for _ in range(500):
         future.unlink()
         self.assertEqual(self.check("status", "price", "--staged").returncode, 0)
         self.assertEqual(self.check("status", "price", "--commit", "no-such-ref").returncode, 2)
+
+    def test_resume_multiple_tasks_after_edits(self):
+        self.run_check("true")
+        self.check("init", "api", "contract", "integration")
+        self.check("run", "api", "1", "--", "false")
+        listing = self.check("list")
+        self.assertEqual(listing.returncode, 0)
+        self.assertEqual(listing.stdout.splitlines(), [
+            "api — 0/2 passed · 1 failed (exit 1), 2 not run",
+            "price — 1/1 passed",
+        ])
+        self.source.write_text("price = 7")
+        self.assertIn("price — 0/1 passed · 1 stale", self.check("list").stdout)
+
+    def test_empty_or_invalid_task_does_not_pass_or_hide_other_tasks(self):
+        self.check("init", "other", "still visible")
+        for record in ("[]", "{}", "[null]", "[", '[{"label":" "}]'):
+            (self.root / ".git/notdone/price.json").write_text(record)
+            self.assertEqual(self.status().returncode, 2)
+            listing = self.check("list")
+            self.assertEqual(listing.returncode, 2)
+            self.assertIn("price", listing.stderr)
+            self.assertIn("other — 0/1", listing.stdout)

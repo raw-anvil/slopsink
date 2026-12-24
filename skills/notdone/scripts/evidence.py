@@ -2,6 +2,7 @@
 """Tie each requested check to the working files it actually ran against.
 
 Run from the git root:
+  evidence.py list
   evidence.py init TASK 'first requirement' 'second requirement'
   evidence.py run TASK 1 -- COMMAND [ARGS...]
   evidence.py status TASK [--staged | --commit REV]
@@ -108,6 +109,53 @@ def save(path: Path, rows: list[dict]) -> None:
     draft.replace(path)
 
 
+def read_rows(path: Path) -> list[dict]:
+    rows = json.loads(path.read_text())
+    if not isinstance(rows, list) or not rows or any(
+        not isinstance(row, dict) or not isinstance(row.get("label"), str)
+        or not row["label"].strip() or not isinstance(row.get("state", ""), str)
+        for row in rows
+    ):
+        raise ValueError(f"invalid task record in {path.name}")
+    return rows
+
+
+def state_for(row: dict, current: str | None) -> str:
+    state = row.get("state", "not run")
+    if state == "passed" and (not current or row.get("snapshot") != current):
+        return "stale"
+    return state
+
+
+def list_tasks(folder: Path) -> int:
+    paths = sorted(folder.glob("*.json"))
+    if not paths:
+        print("No tasks in this worktree. Use init to start one.")
+        return 0
+    current = None
+    errors = False
+    for path in paths:
+        try:
+            with path.with_suffix(".lock").open("a") as lock:
+                try:
+                    fcntl.flock(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    print(f"{path.stem} — busy")
+                    continue
+                rows = read_rows(path)
+        except (OSError, ValueError) as exc:
+            print(f"{path.stem} — cannot read task: {exc}", file=sys.stderr)
+            errors = True
+            continue
+        if current is None and any(row.get("state") == "passed" for row in rows):
+            current = snapshot()
+        states = [state_for(row, current) for row in rows]
+        gaps = [f"{i} {state}" for i, state in enumerate(states, 1) if state != "passed"]
+        detail = " · " + ", ".join(gaps) if gaps else ""
+        print(f"{path.stem} — {states.count('passed')}/{len(rows)} passed{detail}")
+    return 2 if errors else 0
+
+
 def execute(args: argparse.Namespace, path: Path, lock_fd: int) -> int:
     if args.action == "init":
         if path.exists():
@@ -117,7 +165,7 @@ def execute(args: argparse.Namespace, path: Path, lock_fd: int) -> int:
         save(path, [{"label": label} for label in args.labels])
     if not path.exists():
         raise ValueError("unknown task. Run init first.")
-    rows = json.loads(path.read_text())
+    rows = read_rows(path)
     if args.action == "run":
         if not 1 <= args.index <= len(rows) or not args.command:
             raise ValueError("choose an existing requirement number and supply a command after --")
@@ -145,9 +193,7 @@ def execute(args: argparse.Namespace, path: Path, lock_fd: int) -> int:
         current = git_snapshot(args.commit) if args.staged or args.commit is not None else snapshot()
     gaps = 0
     for number, row in enumerate(rows, 1):
-        state = row.get("state", "not run")
-        if state == "passed" and row.get("snapshot") != current:
-            state = "stale"
+        state = state_for(row, current)
         gaps += state != "passed"
         print(f"{number}. {row['label']} — {state}")
     if args.action == "init":
@@ -159,6 +205,7 @@ def execute(args: argparse.Namespace, path: Path, lock_fd: int) -> int:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="action", required=True)
+    sub.add_parser("list", help="find tasks and gaps in this worktree")
     for action in ("init", "run", "status"):
         cmd = sub.add_parser(action)
         cmd.add_argument("task")
@@ -172,12 +219,14 @@ def main() -> int:
             cmd.add_argument("index", type=int)
             cmd.add_argument("command", nargs=argparse.REMAINDER)
     args = parser.parse_args()
-    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", args.task):
+    if args.action != "list" and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", args.task):
         raise ValueError("use a simple task name with letters, digits, - or _")
     if git("rev-parse", "--show-prefix").strip():
         raise ValueError("run from the git root")
     folder = Path(os.fsdecode(git("rev-parse", "--absolute-git-dir").rstrip(b"\n"))) / "notdone"
     folder.mkdir(exist_ok=True)
+    if args.action == "list":
+        return list_tasks(folder)
     with (folder / (args.task + ".lock")).open("a") as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
