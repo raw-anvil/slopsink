@@ -1,7 +1,7 @@
 {
   "name": "slopsink",
   "version": "0.1.0",
-  "description": "Checks for work an agent did: blind before-and-after tests for skills, mutation tests and Python move checks, and guards against repeated mistakes.",
+  "description": "Checks for work an agent did: blind before-and-after tests for skills, mutation tests and Python move checks, guards against repeated mistakes, and completion checks.",
   "author": { "name": "raw-anvil", "url": "https://github.com/raw-anvil" },
   "repository": "https://github.com/raw-anvil/slopsink",
   "license": "MIT",
