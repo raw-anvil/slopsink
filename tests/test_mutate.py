@@ -215,3 +215,25 @@ raise SystemExit(int(value == 'fail'))
         current = self.run_script(SCRIPT, "m.json", "--json", "--", PY, "test.py")
         self.write("changed", current.stdout)
         self.assertIn("target contents differ", self.run_script(SCRIPT, "--compare", "before", "changed").stderr)
+
+    def test_runner_errors_never_count_as_gains(self):
+        target = self.write("exit.txt", "0")
+        self.mutations(*[(f"exit {n}", "exit.txt", "0", str(n)) for n in (1, 2, 5, 127)])
+        args = ("--json", "--", PY, "-c", "raise SystemExit(int(open('exit.txt').read()))")
+        compat = self.run_script(SCRIPT, "m.json", *args)
+        self.assertEqual(compat.returncode, 0, compat.stderr)
+        self.assertEqual(json.loads(compat.stdout)["counts"]["caught"], 4)
+        strict = self.run_script(SCRIPT, "m.json", "--strict", *args)
+        self.assertEqual(strict.returncode, 2, strict.stderr)
+        self.assertEqual(json.loads(strict.stdout)["counts"],
+                         {"caught": 1, "survived": 0, "inconclusive": 3})
+        self.assertEqual(target.read_text(), "0")
+        before = json.loads(compat.stdout)
+        for row in before["results"]:
+            row.update(returncode=0, outcome="survived")
+        self.write("start.json", json.dumps(before))
+        for result in (strict, compat):
+            self.write("end.json", result.stdout)
+            report = self.run_script(SCRIPT, "--compare", "start.json", "end.json")
+            self.assertEqual(report.returncode, 2, report.stderr)
+            self.assertIn("1 newly caught, 0 lost, 3 inconclusive", report.stdout)
