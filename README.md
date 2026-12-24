@@ -168,8 +168,8 @@ The stronger shop tests catch all four listed bugs. Try flipping the free-shippi
 S=../../skills/samesame/scripts
 D=$(mktemp -d)
 python3 "$S/probes.py" shop/pricing.py 'goods >= FREE_SHIPPING_FROM' --at 1 4999 5000 5001 10000 > "$D/probes.json"
-python3 "$S/mutate.py" "$D/probes.json" --strict -- python3 -m unittest tests.test_guards
-python3 "$S/mutate.py" "$D/probes.json" --strict -- python3 -m unittest tests.test_guards tests.test_boundaries
+python3 "$S/mutate.py" "$D/probes.json" --strict -- python3 "$S/run_unittest.py" tests.test_guards
+python3 "$S/mutate.py" "$D/probes.json" --strict -- python3 "$S/run_unittest.py" tests.test_guards tests.test_boundaries
 ```
 
 The first suite catches only 4999 and 5000 (exit 1). The [extra tests](examples/samesame/tests/test_boundaries.py) catch the other three, giving 5/5 together. A survivor warrants investigation. For example, a final price cap can make a changed surcharge invisible to the caller.
@@ -181,7 +181,8 @@ Use simple Python integer comparisons with one variable on the left and an integ
 From `examples/samesame`, try the stronger tests:
 
 ```sh
-python3 ../../skills/samesame/scripts/mutate.py mutations.json --strict --json -- python3 -m unittest tests.test_guards > report.json
+S=../../skills/samesame/scripts
+python3 "$S/mutate.py" mutations.json --strict --json -- python3 "$S/run_unittest.py" tests.test_guards > report.json
 ```
 
 With `--strict`, test exit 0 means survived and 1 means caught. Other exits, signals and timeouts are inconclusive. This keeps runner errors such as pytest collection failures (2) and empty suites (5) out of the caught count. Use a wrapper if your runner uses different codes. Without this flag all test failures still count as caught for compatibility.
@@ -193,7 +194,7 @@ S=../../skills/samesame/scripts
 python3 "$S/mutate.py" mutations.json --strict -- python3 "$S/run_unittest.py" tests.test_guards
 ```
 
-This optional runner returns 1 for assertion failures and 2 for errors, unexpected successes or a run without a passing test or failing assertion. Errors take priority over failures. Read the log to check what the failing assertion actually proves.
+This optional runner returns 1 for assertion failures and 2 for errors, early exits while loading tests, unexpected successes or a run without a passing test or failing assertion. Errors take priority over failures. Read the log to check what the failing assertion actually proves.
 
 The mutation script itself exits 2 if anything is inconclusive, 1 for survivors only, and 0 when every mutation was caught.
 

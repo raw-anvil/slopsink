@@ -33,6 +33,10 @@ def main() -> int:
     sys.path.insert(0, os.getcwd())
     try:
         result = unittest.main(module=None, exit=False, testRunner=Runner).result
+    except SystemExit as exc:
+        # Named imports can exit before unittest builds a result, even with code 0.
+        print(f"unittest exited before reporting results (SystemExit: {exc.code}).", file=sys.stderr)
+        return 2
     except Exception as exc:
         print(f"Cannot run unittest: {exc}", file=sys.stderr)
         return 2
