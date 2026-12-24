@@ -25,7 +25,7 @@ If the user supplies verdicts, start at step 4. Reading saved results is free. D
 
    Put every fact in the prompt, so that the judge can tell what was invented. Do not hint at what the new version does better. Do not use the skill's own examples as cases.
 
-   The default criteria suit written documents. For other output, add `"criteria": {"key": "question the judge answers"}` next to `"cases"`. Keep one called `correct`.
+   The default criteria suit written documents. For other output, add `"criteria": {"key": "question the judge answers"}` next to `"cases"`. Keep one called `correct`. Omit `criteria` for defaults. Custom criteria need at least one score, with nonblank names and questions. The judge uses `problems` for its issue list, so choose another score name. `plan` checks this offline.
 
 2. **Make both sides.** Use one model for both. Keep results outside the repository.
 

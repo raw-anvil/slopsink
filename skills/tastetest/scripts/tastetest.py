@@ -132,6 +132,16 @@ def price(row: dict, digits: int = 2) -> str:
 def load_cases(path: str) -> tuple[dict[str, dict], dict[str, str]]:
     try:
         data = json.loads(Path(path).read_text())
+        if not isinstance(data, dict):
+            raise ValueError("expected an object containing cases")
+        criteria = data.get("criteria", CRITERIA)
+        if not isinstance(criteria, dict) or not criteria:
+            raise ValueError("criteria must map score names to questions")
+        for name, question in criteria.items():
+            if not name.strip() or not isinstance(question, str) or not question.strip():
+                raise ValueError("criteria need nonblank score names and questions")
+            if name == "problems":
+                raise ValueError("criteria cannot use 'problems', reserved for the judge's issue list")
         cases = {c["id"]: c for c in data["cases"]}
         if not cases:
             raise ValueError("expected at least one case")
@@ -148,7 +158,7 @@ def load_cases(path: str) -> tuple[dict[str, dict], dict[str, str]]:
         raise CannotStart(f"cannot use {path}: {e!r}") from None
     if len(cases) != len(data["cases"]):
         raise CannotStart(f"{path}: two cases share an id")
-    return cases, data.get("criteria") or CRITERIA
+    return cases, criteria
 
 
 def fingerprint(case: dict) -> str:
