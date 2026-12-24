@@ -29,6 +29,29 @@ class TestTotal(unittest.TestCase):
         self.assertEqual(report["counts"], {"caught": 1, "survived": 0, "inconclusive": 2})
         self.assertEqual(source.read_text(), "def total(): return 42\n")
 
+    def test_early_import_exit_is_not_a_detection_or_survival(self):
+        source = self.write("config.py", "enabled = True\n")
+        self.write("test_config.py", """import unittest
+from config import enabled
+
+if enabled is not True:
+    raise SystemExit(enabled)
+
+class TestConfig(unittest.TestCase):
+    def test_loaded(self):
+        self.assertTrue(enabled)
+""")
+        self.write("changes.json", json.dumps([
+            dict(name=f"exit {code}", file="config.py", find="True", replace=str(code))
+            for code in (1, 0)
+        ]))
+        run = self.run_script("skills/samesame/scripts/mutate.py", "changes.json", "--strict",
+                              "--json", "--", sys.executable, REPO / RUNNER, "test_config")
+        report = json.loads(run.stdout)
+        self.assertEqual([r["returncode"] for r in report["results"]], [2, 2])
+        self.assertEqual(report["counts"], {"caught": 0, "survived": 0, "inconclusive": 2})
+        self.assertEqual(source.read_text(), "enabled = True\n")
+
     def test_empty_and_skipped_discovery_are_inconclusive(self):
         for body in ("", "@unittest.skip('disabled')\nclass T(unittest.TestCase):\n    def test_one(self): pass"):
             self.write("test_empty.py", "import unittest\n" + body)
