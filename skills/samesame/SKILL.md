@@ -46,6 +46,8 @@ For Python unittest, replace `python3 -m unittest` after the separator with `pyt
 
 Inspect the failure output. Some runners report both import errors and assertion failures with exit 1. Only a relevant test failure demonstrates coverage.
 
+If the original bytes are already back when the test command ends, both modes mark the result inconclusive (`reset: true`) regardless of exit code. Check for setup steps that regenerate the file. Run those before mutation or target the generator instead. A temporary rewrite undone before the command exits can still go unnoticed.
+
 If the run is killed, `mutate.py --restore` puts the file back. The next run does it too. Never use `git checkout` for this: it would throw away uncommitted work.
 
 ## 2. After a Python move: was it only a move?

@@ -261,3 +261,27 @@ raise SystemExit(int(value == 'fail'))
             result = self.run_script(SCRIPT, "--compare", "good", "bad")
             self.assertEqual(result.returncode, 2)
             self.assertIn(error, result.stderr)
+
+    def test_setup_recreating_original_is_inconclusive_even_on_exit_one(self):
+        target = self.write("config.txt", "one")
+        self.mutations(("regen", "config.txt", "one", "two"), ("error", "config.txt", "one", "three"))
+        check = """from pathlib import Path
+path = Path("config.txt")
+old = path.read_text()
+path.write_text("one")
+raise SystemExit(int(old == "three"))
+"""
+        for mode in ([], ["--strict"]):
+            run = self.run_script(SCRIPT, "m.json", *mode, "--json", "--", PY, "-c", check)
+            self.assertEqual(run.returncode, 2, run.stderr)
+            self.assertIn("original bytes returned", run.stderr)
+            report = json.loads(run.stdout)
+            self.assertEqual(report["counts"], {"caught": 0, "survived": 0, "inconclusive": 2})
+            self.assertEqual([r["returncode"] for r in report["results"]], [0, 1])
+            self.assertTrue(all(r["reset"] for r in report["results"]))
+            self.write("report", run.stdout)
+            audit = self.run_script(SCRIPT, "--compare", "report", "report")
+            self.assertEqual(audit.returncode, 2)
+            self.assertIn("2 inconclusive", audit.stdout)
+        self.assertEqual(target.read_text(), "one")
+        self.assertFalse((self.root / ".git/samesame/pending.json").exists())

@@ -95,8 +95,8 @@ class Backup:
         draft.write_text(json.dumps({"file": str(path), "original": digest(original), "mutated": digest(mutated)}))
         os.replace(draft, self.note)
 
-    def restore(self) -> str | None:
-        """Put the original back. Returns the path, or None when nothing was pending."""
+    def restore(self) -> tuple[Path, bool] | None:
+        """Put the original back. Return the path and whether the mutation was still present."""
         if not self.note.exists():
             return None
         note = json.loads(self.note.read_text())
@@ -113,7 +113,7 @@ class Backup:
             write(path, original)
         self.note.unlink()
         self.copy.unlink()
-        return str(path)
+        return path, now == note["mutated"]
 
 
 def run(command: list[str], timeout: float, report_json: bool) -> int | None:
@@ -184,7 +184,9 @@ def load(source: Path, root: Path, only: str | None) -> list[tuple[str, Path, by
     return ready
 
 
-def classify(code: int | None, strict: bool) -> str:
+def classify(code: int | None, strict: bool, reset: bool = False) -> str:
+    if reset:
+        return "inconclusive"
     if code == 0:
         return "survived"
     if strict and code != 1:
@@ -212,12 +214,15 @@ def compare(before: Path, after: Path) -> int:
                 code = row["returncode"]
                 if code is not None and type(code) is not int:
                     raise ValueError("invalid returncode")
-                outcome = classify(code, data["strict"])
+                reset = row.get("reset", False)
+                if type(reset) is not bool:
+                    raise ValueError("invalid reset flag")
+                outcome = classify(code, data["strict"], reset)
                 if row["outcome"] != outcome:
                     raise ValueError(f"outcome disagrees with returncode for {row['name']}")
                 counts[outcome] += 1
                 # Re-evaluate compatibility reports too. A runner error is not a gain.
-                indexed[key] = classify(code, strict=True)
+                indexed[key] = classify(code, strict=True, reset=reset)
             if data["counts"] != counts or any(type(n) is not int for n in data["counts"].values()):
                 raise ValueError("counts disagree with results")
             return data["command_id"], indexed
@@ -262,7 +267,7 @@ def main(argv: list[str]) -> int:
     backup = Backup(git_path("--absolute-git-dir") / "samesame")
     report_json = "--" in argv and "--json" in argv[:argv.index("--")]
     if found := backup.restore():
-        print(f"Restored {found} from an interrupted run.", file=sys.stderr if report_json else sys.stdout)
+        print(f"Restored {found[0]} from an interrupted run.", file=sys.stderr if report_json else sys.stdout)
     if argv == ["--restore"]:
         if not found:
             print("Nothing to restore.")
@@ -313,15 +318,20 @@ def main(argv: list[str]) -> int:
         try:
             code = 0 if stopped else run(command, timeout, report_json)
         finally:
-            backup.restore()
+            restored = backup.restore()
         if stopped:
             print(f"Stopped by signal {stopped}. {path} is back to what it was.", file=sys.stderr)
             return 128 + stopped
-        outcome = classify(code, strict)
+        if restored is None:
+            raise Unusable(f"missing recovery record for {path}, check the file manually")
+        reset = not restored[1]
+        if reset:
+            print(f"{name}: original bytes returned before recovery. Check for generated files or test setup rewriting {path}.", file=sys.stderr)
+        outcome = classify(code, strict, reset)
         counts[outcome] += 1
         results.append({"name": name, "file": str(path.relative_to(root)),
                         "change_id": digest(original) + digest(mutated),
-                        "outcome": outcome, "returncode": code})
+                        "outcome": outcome, "returncode": code, "reset": reset})
 
     if report_json:
         print(json.dumps({"strict": strict, "command_id": digest(json.dumps(command).encode()),
@@ -331,7 +341,7 @@ def main(argv: list[str]) -> int:
         for result in results:
             code = result["returncode"]
             detail = "timed out" if code is None else f"signal {-code}" if code < 0 else f"exit {code}"
-            label = "**survived**" if code == 0 else f"{result['outcome']} ({detail})"
+            label = "**survived**" if result["outcome"] == "survived" else f"{result['outcome']} ({detail})"
             print(f"| {result['name']} | {label} |")
         print(f"\n{counts['caught']} of {len(results)} caught.")
         if counts["inconclusive"]:
