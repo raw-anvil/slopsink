@@ -2,14 +2,30 @@
   {
     "name": "commit hooks skipped",
     "on": "command",
-    "match": "\\bgit\\b[^\\n;&|]*\\bcommit\\b[^\\n;&|\"']*(--no-verify|\\s-[a-z]*n[a-z]*)\\b",
+    "match": "(?:^|[;&|\\n])[ \\t]*git(?:[ \\t]+-[Cc][ \\t]+[^\\s;&|]+)*[ \\t]+commit(?:[ \\t]+(?!--(?:\\s|$))(?:'[^'\\n]*'|\"[^\"\\n]*\"|[^\\s;&|'\"\\\\]+))*[ \\t]+(?:--no-verify|-[a-z]*n[a-z]*)(?=$|[\\s;&|])",
     "say": "Commit without --no-verify and fix what the hook reports.",
     "seen": [
       "made-up example: skipped a failing linter to finish a task",
       "made-up example: skipped it again the next day, and CI failed"
     ],
-    "blocks": ["git commit --no-verify -m 'wip'", "git add -A && git commit -nm wip", "git -C app commit -n"],
-    "allows": ["git commit -m 'explain why --no-verify is banned'", "git commit -m wip", "git log -n 5", "git commit -m x && head -n 5 log"]
+    "blocks": [
+      "git commit --no-verify -m 'wip'",
+      "git add -A && git commit -nm wip",
+      "git -C app commit -n",
+      "git commit -m 'msg' --no-verify",
+      "git commit -m \"two words\" -n"
+    ],
+    "allows": [
+      "git commit -m 'explain why --no-verify is banned'",
+      "git commit -m wip",
+      "git log -n 5",
+      "git commit -m x && head -n 5 log",
+      "echo 'git commit --no-verify'",
+      "printf \"%s\" \"git commit -n\"",
+      "git commit -m 'fix' --no-verify-example",
+      "git log --grep=commit -n 1",
+      "git commit -- -n"
+    ]
   },
   {
     "name": "focused test left in",

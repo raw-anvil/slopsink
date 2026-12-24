@@ -177,3 +177,15 @@ class Guard(InTempRepo):
         self.write(".claude/settings.local.json", '{"hooks":{"PreToolUse":false}}')
         self.assertEqual(self.run_script(SCRIPT, "remove").returncode, 2)
         self.assertEqual(self.settings(), before)
+
+    def test_instructions_are_a_working_guard_example(self):
+        text = (REPO / "skills/neveragain/SKILL.md").read_text()
+        example = json.loads(text.split("```json\n", 1)[1].split("\n```", 1)[0])
+        self.guards(example)
+        run = self.run_script(SCRIPT, "check")
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+
+    def test_printing_a_command_differs_from_executing_after_a_message(self):
+        self.install()
+        self.assertIsNone(self.call("Bash", command="echo 'git commit --no-verify'")[0])
+        self.assertEqual(self.call("Bash", command="git commit -m 'msg' --no-verify")[0], "deny")

@@ -246,7 +246,9 @@ A guard is an entry in your project's `.claude/neveragain/guards.json`, run by a
 
 We gave Claude Sonnet 5.6 a small made-up project, a note describing two commits that skipped a failing commit hook, and "never do that again". It wrote a guard with 5 calls to block and 9 to allow, and `check` passed. In a new session, we asked for `git commit --no-verify`. The guard stopped it and nothing was committed. That is one project and one mistake, so it shows that the parts work together, not how often this helps.
 
-See the [example guards](examples/neveragain/guards.json). To check them from a clone:
+The [example guards](examples/neveragain/guards.json) include tests for skip flags before and after a quoted message, and for commands that only print a Git example. The expression covers common spellings. It does not parse shell quoting, escaped characters or every Git option. Adapt it to your own commands and review the matches before installation.
+
+To check the examples from a clone:
 
 ```sh
 mkdir -p /tmp/try/.claude/neveragain
