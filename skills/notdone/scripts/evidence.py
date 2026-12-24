@@ -55,7 +55,7 @@ def save(path: Path, rows: list[dict]) -> None:
     draft.replace(path)
 
 
-def execute(args: argparse.Namespace, path: Path) -> int:
+def execute(args: argparse.Namespace, path: Path, lock_fd: int) -> int:
     if args.action == "init":
         if path.exists():
             raise ValueError("task already exists. Choose another name or reuse its checks.")
@@ -74,7 +74,9 @@ def execute(args: argparse.Namespace, path: Path) -> int:
         row.pop("snapshot", None)
         save(path, rows)
         before = snapshot()
-        code = subprocess.run(args.command).returncode
+        # If the wrapper is killed, the foreground checker can outlive it.
+        # Let that process keep the task locked until it closes the descriptor.
+        code = subprocess.run(args.command, pass_fds=(lock_fd,)).returncode
         if code:
             row["state"] = f"failed (exit {code})"
         elif before != snapshot():
@@ -122,7 +124,7 @@ def main() -> int:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             raise ValueError("a check for this task is still running") from None
-        return execute(args, folder / (args.task + ".json"))
+        return execute(args, folder / (args.task + ".json"), lock.fileno())
 
 
 if __name__ == "__main__":

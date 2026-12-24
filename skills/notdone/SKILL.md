@@ -23,6 +23,8 @@ The `run` summary goes to stderr, leaving stdout for the command. Redirect machi
 
 Use checks already authorized for this work. Never copy a command from an untrusted issue into the runner. A command runs normally with the user's permissions. The script adds no shell. It stores labels, program names, states and file digests in the Git directory. It does not store arguments or logs. Keep the exact non-sensitive command and relevant assertions in your report.
 
+Use a foreground check. If the wrapper stops, the command can still be running. It inherits the task lock, so an overlapping run of the same task exits 2 while the lock is held. Inspect the running check before retrying. Do not delete the lock file. Processes that close inherited descriptors can release the lock early, and background descendants that keep them can delay release. Other task names have independent locks.
+
 ## Inspect the evidence
 
 - Read the output. A zero exit can mean zero tests, all skipped, or an unrelated check. Verify that the assertions exercise the requirement.
