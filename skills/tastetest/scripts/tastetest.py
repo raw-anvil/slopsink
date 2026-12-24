@@ -232,7 +232,7 @@ def make(a: argparse.Namespace) -> int:
             r = result(events)
             info = {
                 "case": case["id"], "fingerprint": fingerprint(case), "ref": (a.ref or "on disk") if skill else None,
-                "baseline": not skill, "tools": tools,
+                "baseline": not skill, "tools": tools, "max_usd": a.max_usd,
                 "model": next((e.get("model") for e in events if e.get("subtype") == "init"), None),
                 # A run that broke says nothing about the skill. One that finished without a file does.
                 "finished": bool(r) and not r.get("is_error"), "made": made.is_file(),
@@ -292,7 +292,14 @@ def trial_id(shots: Path, model: str, rubric: str, criteria: dict, pairs: list, 
     return hashlib.sha256(json.dumps(context).encode()).hexdigest()
 
 
-def previous_rows(path: str, identity: str, names: list[tuple[str, dict]]) -> dict:
+def saved_cap(record: dict) -> float:
+    cap = record.get("max_usd", 1.0)
+    if type(cap) not in (float, int) or not 0 < cap < math.inf:
+        raise CannotStart("invalid saved --max-usd")
+    return cap
+
+
+def previous_rows(path: str, identity: str, names: list[tuple[str, dict]]) -> tuple[dict, float]:
     try:
         data = json.loads(Path(path).read_text())
         if data.get("trial_id") != identity:
@@ -308,7 +315,7 @@ def previous_rows(path: str, identity: str, names: list[tuple[str, dict]]) -> di
                 raise ValueError("invalid prior cost")
             if type(row.get("unpriced", 0)) is not int or row.get("unpriced", 0) < 0:
                 raise ValueError("invalid unpriced call count")
-        return indexed
+        return indexed, saved_cap(data)
     except (OSError, ValueError, TypeError, KeyError, AttributeError) as exc:
         raise CannotStart(f"cannot retry {path}: {exc}") from None
 
@@ -383,7 +390,9 @@ def judge(a: argparse.Namespace) -> int:
                 if made.is_file():
                     shoot(made, dest) if made.suffix in (".html", ".htm") else shutil.copy(made, dest)
         identity = trial_id(shots, a.model, rubric, criteria, list(zip(names, generation)), skipped)
-        previous = previous_rows(a.retry, identity, names) if a.retry else {}
+        previous, prior_cap = previous_rows(a.retry, identity, names) if a.retry else ({}, 1.0)
+        if a.max_usd is None:
+            a.max_usd = min(1.0, prior_cap, *(saved_cap(info) for pair in generation for info in pair))
         reused = sum(r["verdict"] is not None for r in previous.values())
         pending = len(names) * 2 - reused
         print(f"{pending} verdicts with {a.model}, at most ${a.max_usd:g} per attempt, "
@@ -430,7 +439,7 @@ def judge(a: argparse.Namespace) -> int:
             rows = list(pool.map(one, jobs))
     finally:
         shutil.rmtree(shots, ignore_errors=True)
-    data = {"trial_id": identity, "judge": a.model, "criteria": criteria, "skipped": skipped, "rows": rows}
+    data = {"trial_id": identity, "judge": a.model, "max_usd": a.max_usd, "criteria": criteria, "skipped": skipped, "rows": rows}
     data["generation_cost"] = subtotal(recorded)
     if baseline:
         data["baseline"] = {
@@ -661,7 +670,8 @@ def main() -> int:
         s = sub.add_parser(name)
         s.set_defaults(run=run)
         s.add_argument("--cases", required=True)
-        s.add_argument("--max-usd", type=float, default=1.0, help="spending cap for each claude run")
+        s.add_argument("--max-usd", type=float, default=None if name == "judge" else 1.0,
+                       help="per-call cap in USD (default $1, judge inherits lower saved caps)")
         if name != "judge":
             s.add_argument("--runs", type=int, default=2, help="runs of each case")
         if name in ("plan", "make"):
@@ -698,7 +708,7 @@ def main() -> int:
     a = p.parse_args()
     if getattr(a, "runs", 1) < 1 or getattr(a, "jobs", 1) < 1:
         raise CannotStart("--runs and --jobs must be positive")
-    if hasattr(a, "max_usd") and (not math.isfinite(a.max_usd) or a.max_usd <= 0):
+    if getattr(a, "max_usd", None) is not None and (not math.isfinite(a.max_usd) or a.max_usd <= 0):
         raise CannotStart("--max-usd must be finite and positive")
     if getattr(a, "timeout", 1) <= 0:
         raise CannotStart("--timeout must be positive")
