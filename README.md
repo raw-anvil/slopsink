@@ -178,7 +178,7 @@ python3 "$S/mutate.py" "$D/probes.json" --strict -- python3 "$S/run_unittest.py"
 
 The first suite catches only 4999 and 5000 (exit 1). The [extra tests](examples/samesame/tests/test_boundaries.py) catch the other three, giving 5/5 together. A survivor warrants investigation. For example, a final price cap can make a changed surcharge invisible to the caller.
 
-Use simple Python integer comparisons with one variable on the left and an integer literal or name on the right. Select reachable values of that variable at the comparison, including any discounts already applied. Review the generated JSON before running it. If a boundary must hold for both values of a boolean parameter, add `--split-by member` for a function such as `fee(n, member=False)`. This creates two probes per value. A non-member test alone can catch an unsplit probe. Use actual booleans and check both paths can reach the comparison.
+Use simple Python integer comparisons with one variable on the left and a signed or unsigned integer literal or a name on the right. Select reachable values of that variable at the comparison, including any discounts already applied. Review the generated JSON before running it. If a boundary must hold for both values of a boolean parameter, add `--split-by member` for a function such as `fee(n, member=False)`. This creates two probes per value. A non-member test alone can catch an unsplit probe. Choose a boolean parameter distinct from both operands. The comparison must be in the function body. Check both paths can reach it.
 
 ### Running in CI
 

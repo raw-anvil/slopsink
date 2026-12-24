@@ -27,7 +27,9 @@ def probes(path: Path, condition: str, values: list[int], split_by: str | None =
     if not node or len(node.ops) != 1 or not isinstance(node.left, ast.Name):
         raise ValueError("choose a single comparison with a variable on the left")
     right = node.comparators[0]
-    if not (isinstance(right, ast.Name) or (isinstance(right, ast.Constant) and type(right.value) is int)):
+    # Signed integer literals are unary expressions in Python's AST.
+    literal = right.operand if isinstance(right, ast.UnaryOp) and isinstance(right.op, (ast.USub, ast.UAdd)) else right
+    if not isinstance(right, ast.Name) and not (isinstance(literal, ast.Constant) and type(literal.value) is int):
         raise ValueError("use an integer or named threshold on the right")
     if not isinstance(node.ops[0], (ast.Gt, ast.GtE, ast.Lt, ast.LtE, ast.Eq, ast.NotEq)):
         raise ValueError("use a numeric comparison")
@@ -36,12 +38,12 @@ def probes(path: Path, condition: str, values: list[int], split_by: str | None =
         parents = {child: parent for parent in ast.walk(tree) for child in ast.iter_child_nodes(parent)}
         owner = node
         while owner in parents and not isinstance(owner, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
-            owner = parents[owner]
-        if not isinstance(owner, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            child, owner = owner, parents[owner]
+        if not isinstance(owner, (ast.FunctionDef, ast.AsyncFunctionDef)) or child not in owner.body:
             raise ValueError("--split-by needs a comparison inside a function")
         args = owner.args
         params = {p.arg for p in args.posonlyargs + args.args + args.kwonlyargs}
-        if split_by not in params or split_by == variable:
+        if split_by not in params or split_by in (variable, getattr(right, "id", None)):
             raise ValueError("--split-by needs a separate boolean parameter of the enclosing function")
     changes = []
     for value in dict.fromkeys(values):
