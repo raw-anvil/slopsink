@@ -51,7 +51,7 @@ python3 "$T" make --skill examples/tastetest/after/release-note --cases "$C" --r
 python3 "$T" judge "$D/plain" "$D/skill" --cases "$C" --out "$D/verdicts.json" --max-usd 0.25
 ```
 
-The baseline omits the skill folder, the invocation instruction and the Skill tool. Keep the other tools identical. Pass the baseline first. The report shows score changes, generation costs and summed run times. Pairs missing the expected skill invocation are skipped.
+The baseline omits the skill folder, the invocation instruction and the Skill tool. Keep the other tools identical. Pass the baseline first. The report shows score changes, generation costs and summed run times. Pairs missing the expected skill invocation are skipped in either comparison mode.
 
 ### What happened on the example
 
@@ -73,7 +73,7 @@ Review the saved example offline from the repository root:
 python3 skills/tastetest/scripts/tastetest.py show examples/tastetest/results/verdicts.json --review
 ```
 
-The table counts individual verdicts. The pair summary counts each comparison once. In this example the old version won both orders once, the new version won both once, one pair tied twice and three split. A missing verdict makes a pair incomplete. `--review` shows the reasons for losses, splits, incomplete pairs and any drop in `correct`, with the A/B labels decoded for each verdict. These flags are for review and do not change the exit status.
+The table counts individual verdicts from complete pairs only. Costs include incomplete pairs. The pair summary counts each comparison once. In this example the old version won both orders once, the new version won both once, one pair tied twice and three split. A missing verdict makes a pair incomplete. `--review` shows the reasons for losses, splits, incomplete pairs and any drop in `correct`, with the A/B labels decoded for each verdict. These flags are for review and do not change the exit status.
 
 ### What it costs
 
@@ -83,7 +83,7 @@ One comparison is cases × runs × 2 documents, plus as many verdicts. The table
 
 - **It measures a judge's opinion.** The judge is a model, here the same model that wrote the documents. No people were asked.
 - **A few pairs can't settle a small difference.** Treat half a point as noise.
-- **It isn't a sandbox.** Your settings, CLAUDE.md, connectors and other skills are left out, but the skill still runs as you. Bash is off unless you allow it.
+- **It isn't a sandbox.** Runs limit settings and connectors. Global instructions and built-in skills can still affect results. Bash is off unless you allow it.
 - **It compares one output file per request.** Skills whose value is in what they do to a codebase don't fit yet.
 
 For a whole plugin, Claude Code also has `claude plugin eval`.

@@ -12,12 +12,16 @@ The scripts need Python 3.10+, git, and macOS or Linux. Run them from the projec
 ## 1. Before the refactor: do the tests notice?
 
 1. Find the tests that cover the code about to move. If there are none, write some through a public entry point that will survive the move. Work out expected values by hand from the rules. Do not paste in what the code returns today.
+   When improving an existing suite, measure it before editing it. Keep a copy of the initial tests outside the project if a replay is requested. Use the same mutation list and command before and after.
+
 2. Write a mutation list. Take one entry for each branch, boundary, operator and constant that matters:
 
    ```json
    [{"name": "free shipping starts one cent later", "file": "shop/pricing.py",
      "find": "goods >= FREE_FROM", "replace": "goods > FREE_FROM"}]
    ```
+
+   Include interactions between rules. Check zero, both sides of each threshold and a value well beyond it when valid. Try switching a flag at a boundary, reordering adjustments, or applying a limit too early. Reserve a few independent plausible bugs to check after editing the tests. Record any survivors separately, even if the initial list is all green.
 
    `find` must occur exactly once in the file. Keep the list outside the commit unless the user wants it.
 3. Run it with the project's own test command, narrowed to those tests:
@@ -53,4 +57,4 @@ Then run the tests.
 
 ## 3. Report
 
-Give the mutation table, the check_move result, the test result, and anything not covered. These checks do not see query counts, transaction boundaries, lock scope, timing, logging or import side effects. If the refactor touches those, say how you compared them, or that you did not.
+Report the checks that apply. For test work, give before and after results on the same changes, independent probes and any gaps. For moves, include the move check and test result. These checks do not see query counts, transaction boundaries, lock scope, timing, logging or import side effects. If the refactor touches those, say how you compared them, or that you did not.
