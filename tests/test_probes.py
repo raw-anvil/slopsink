@@ -73,3 +73,23 @@ class Probes(InTempRepo):
                 for member in (False, True, None):
                     actual = eval(change["replace"], {"n": n, "member": member, "__builtins__": {}})
                     self.assertEqual(actual != (n >= 40), (n, member) == pair)
+
+    def test_signed_thresholds_and_separate_flag_scope(self):
+        for threshold in ("-10", "+10"):
+            condition = f"balance < {threshold}"
+            self.write("fee.py", f"def late(balance, member=False): return {condition}\n")
+            run = self.run_script(SCRIPT, "fee.py", condition, "--at", int(threshold), "--split-by", "member")
+            self.assertEqual(run.returncode, 0, run.stderr)
+            for flag, change in enumerate(json.loads(run.stdout)):
+                for delta in (-1, 0, 1):
+                    scope = {"balance": int(threshold) + delta, "member": bool(flag), "__builtins__": {}}
+                    self.assertEqual(eval(change["replace"], scope) != eval(condition, scope), delta == 0)
+        for source, expr, flag in (
+            ("def late(n, limit=-10): return n < limit", "n < limit", "limit"),
+            ("n = 0\ndef late(member, x=(n < 1)): return x", "n < 1", "member"),
+            ("def late(n, member): return n < -True", "n < -True", "member"),
+        ):
+            self.write("fee.py", source)
+            run = self.run_script(SCRIPT, "fee.py", expr, "--at", 0, "--split-by", flag)
+            self.assertEqual(run.returncode, 2, run.stdout)
+            self.assertEqual(run.stdout, "")
