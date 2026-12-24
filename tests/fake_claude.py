@@ -15,6 +15,11 @@ with open(os.environ["FAKE_LOG"], "a") as log:
 
 
 def say(**event):
+    if event.get("type") == "result":
+        if os.environ.get("FAKE_COST") == "missing":
+            event.pop("total_cost_usd", None)
+        if os.environ.get("FAKE_COST") == "zero":
+            event["total_cost_usd"] = 0
     print(json.dumps(event))
 
 

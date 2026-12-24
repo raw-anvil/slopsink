@@ -42,6 +42,33 @@ class Tastetest(InTempRepo):
     def calls(self):
         return [json.loads(line) for line in self.log.read_text().splitlines()]
 
+    def test_unknown_cost_is_not_a_free_call(self):
+        plain = self.run_tool("make", "--baseline", "--cases", "cases.json", "--out", self.temp / "old",
+                              FAKE_COST="missing")
+        self.assertIn("4 unpriced", plain.stdout)
+        free = self.make("new", "GOOD", FAKE_COST="zero")
+        self.assertNotIn("unpriced", free.stdout)
+        self.assertIn("$0.00", free.stdout)
+        judged = self.judge(FAKE_COST="missing", FAKE_JUDGE="miss_good_first")
+        self.assertEqual(judged.returncode, 1, judged.stderr)
+        self.assertIn("12 unpriced", judged.stdout)
+        retry = self.run_tool("judge", self.temp / "old", self.temp / "new", "--cases", "cases.json",
+                              "--retry", self.temp / "v.json", "--out", "retry.json")
+        self.assertEqual(retry.returncode, 0, retry.stderr)
+        self.assertIn("$0.04 reported + 12 unpriced", retry.stdout)
+        self.assertIn("4 unpriced", retry.stdout)
+        offline = self.run_tool("show", "retry.json")
+        self.assertIn("$0.04 reported + 12 unpriced", offline.stdout)
+
+    def test_unpriced_trigger_runs_are_visible_offline(self):
+        self.skill("GOOD")
+        self.write("queries.json", json.dumps([dict(query="demo", should_trigger=True)]))
+        run = self.run_tool("triggers", "--skill", "skills/demo", "--cases", "queries.json",
+                            "--out", "tr", FAKE_COST="missing")
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertIn("2 unpriced", run.stdout)
+        self.assertIn("2 unpriced", self.run_tool("show-triggers", "tr/triggers.json").stdout)
+
     def test_plan_includes_retry_budget_offline(self):
         run = self.run_script(SCRIPT, "plan", "--cases", "cases.json", "--runs", "3",
                               "--only", "two", "--max-usd", "0.25", env={"PATH": ""})
@@ -89,6 +116,8 @@ class Tastetest(InTempRepo):
         self.assertEqual(run.returncode, 1, run.stderr)
         self.assertIn("skill invocation", run.stdout)
         self.assertIn("output files changed", run.stdout)
+        self.assertIn("including skipped runs): $0.08", run.stdout)
+        self.assertIn("$0.020 -> $0.020", run.stdout)
         self.assertEqual(len(self.rows()), 4)
 
     def test_the_better_version_wins_wherever_it_sits(self):
