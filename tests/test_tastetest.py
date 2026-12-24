@@ -42,6 +42,25 @@ class Tastetest(InTempRepo):
     def calls(self):
         return [json.loads(line) for line in self.log.read_text().splitlines()]
 
+    def test_plan_includes_retry_budget_offline(self):
+        run = self.run_script(SCRIPT, "plan", "--cases", "cases.json", "--runs", "3",
+                              "--only", "two", "--max-usd", "0.25", env={"PATH": ""})
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertIn("3 pairs, 6 generations, 6 verdicts", run.stdout)
+        self.assertIn("12 calls without retries, up to 18", run.stdout)
+        self.assertIn("$4.50", run.stdout)
+        self.assertEqual(self.calls(), [])
+
+    def test_invalid_budgets_and_reserved_outputs_never_start(self):
+        for value in ("nan", "inf", "-1", "0"):
+            run = self.make("out", "GOOD", "--max-usd", value)
+            self.assertEqual(run.returncode, 2)
+        for name in ("info.json", "INFO.JSON", "log.jsonl", "..", ""):
+            self.write("cases.json", json.dumps({"cases": [CASES["cases"][0] | {"output": name}]}))
+            self.assertEqual(self.make("out", "GOOD").returncode, 2)
+        self.assertFalse((self.temp / "out").exists())
+        self.assertEqual(self.calls(), [])
+
     def test_baseline_uses_no_skill_and_reports_incremental_value(self):
         run = self.run_tool("make", "--baseline", "--cases", "cases.json", "--out", self.temp / "old")
         self.assertEqual(run.returncode, 0, run.stderr)
