@@ -134,6 +134,22 @@ This works with any language and any test command. While improving a test, add `
 
 **Your uncommitted work.** This tool edits your files for a moment, so each one is backed up inside `.git` first and put back byte for byte. We test this with uncommitted changes, Ctrl-C, SIGTERM and SIGKILL. After a SIGKILL or a power cut, the next run or `mutate.py --restore` repairs the file. If something else edited the file meanwhile, it is left alone and you are told where the original is.
 
+### What did the mutation list miss?
+
+The stronger shop tests catch all four listed bugs. Try flipping the free-shipping decision at five individual totals. Run this from `examples/samesame`:
+
+```sh
+S=../../skills/samesame/scripts
+D=$(mktemp -d)
+python3 "$S/probes.py" shop/pricing.py 'goods >= FREE_SHIPPING_FROM' --at 1 4999 5000 5001 10000 > "$D/probes.json"
+python3 "$S/mutate.py" "$D/probes.json" --strict -- python3 -m unittest tests.test_guards
+python3 "$S/mutate.py" "$D/probes.json" --strict -- python3 -m unittest tests.test_guards tests.test_boundaries
+```
+
+The first suite catches only 4999 and 5000 (exit 1). The [extra tests](examples/samesame/tests/test_boundaries.py) catch the other three, giving 5/5 together. A survivor warrants investigation. For example, a final price cap can make a changed surcharge invisible to the caller.
+
+Use simple Python integer comparisons with one variable on the left and an integer literal or name on the right. Select reachable values of that variable at the comparison, including any discounts already applied. Review the generated JSON before running it.
+
 ### Running in CI
 
 From `examples/samesame`, try the stronger tests:
