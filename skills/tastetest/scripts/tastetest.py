@@ -232,7 +232,8 @@ def make(a: argparse.Namespace) -> int:
             dest = out / f"{case['id']}-{n}"
             dest.mkdir()
             if made.is_file():
-                shutil.copy(made, dest)
+                saved = shutil.copy(made, dest)
+                info["output_sha256"] = hashlib.sha256(Path(saved).read_bytes()).hexdigest()
         (dest / "info.json").write_text(json.dumps(info, indent=1) + "\n")
         (dest / "log.jsonl").write_text("".join(json.dumps(e) + "\n" for e in events))
         state = "ok" if info["made"] and info["finished"] else "no file" if info["finished"] else "RUN FAILED"
@@ -302,6 +303,15 @@ def previous_rows(path: str, identity: str, names: list[tuple[str, dict]]) -> di
         raise CannotStart(f"cannot retry {path}: {exc}") from None
 
 
+def output_changed(info: dict, path: Path) -> bool:
+    if path.is_file() != info["made"]:
+        return True
+    # Older generation records only captured whether the document existed.
+    if not info["made"] or "output_sha256" not in info:
+        return False
+    return hashlib.sha256(path.read_bytes()).hexdigest() != info["output_sha256"]
+
+
 def judge(a: argparse.Namespace) -> int:
     cases, criteria = load_cases(a.cases)
     old, new = Path(a.old).resolve(), Path(a.new).resolve()
@@ -324,7 +334,7 @@ def judge(a: argparse.Namespace) -> int:
             raise CannotStart(f"{name} was not made from this version of {a.cases}")
         elif pair[0]["model"] != pair[1]["model"]:
             raise CannotStart(f"{name}: made with {pair[0]['model']} and {pair[1]['model']}; use one model")
-        elif any(i["made"] != (folder / name / case["output"]).is_file()
+        elif any(output_changed(i, folder / name / case["output"])
                  for i, folder in zip(pair, (old, new))):
             skipped.append(f"{name}: output files changed since generation")
         elif any(i.get("baseline") for i in pair) and (
@@ -348,6 +358,9 @@ def judge(a: argparse.Namespace) -> int:
     if not names:
         print(f"Recorded generation cost: {price(subtotal(recorded))}")
         raise CannotStart("nothing to compare\n  " + "\n  ".join(skipped))
+    unchecked = sum(i["made"] and "output_sha256" not in i for pair in generation for i in pair)
+    if unchecked:
+        print(f"Legacy records: {unchecked} outputs checked for presence only.")
     rubric = (HERE.parent / "judge.md").read_text().strip()
 
     shots = Path(tempfile.mkdtemp(prefix="tastetest-shots-"))

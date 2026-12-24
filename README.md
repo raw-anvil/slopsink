@@ -89,6 +89,8 @@ The table counts individual verdicts from complete pairs only. Costs include inc
 
 If a judge picks a winner despite meeting the tie rule, the report names the row and keeps the vote visible. A contradictory A/B mapping or invalid score makes the report unusable. The original verdicts file stays untouched.
 
+New generation records include an output digest. Before judging, tastetest skips pairs whose saved documents changed, including same-size edits. It checks older files for presence only and prints a notice. To keep a hand-edited draft, save it separately. These checks detect accidental edits, not deliberate changes to both a document and its metadata.
+
 ### Retry missing verdicts
 
 If a paid judge run finished with missing verdicts, keep the files and repeat the judge command with `--retry` and a new output path. For the two-request trial above:
