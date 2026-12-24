@@ -111,6 +111,10 @@ python3 skills/tastetest/scripts/tastetest.py show-triggers examples/tastetest/r
 
 Each query gets one majority vote. Equal votes are split, and missing attempts make a query incomplete. Neither counts as right. The report also counts misses and unexpected activations across valid runs, so a majority cannot hide occasional mistakes. Exit 1 indicates incomplete runs. A completed trial with poor accuracy still exits 0.
 
+### Did missing results change the conclusion?
+
+When some cases have more complete pairs than others, `show` also averages the score changes with equal weight per represented case. For example, three routine pairs gaining two points each and one critical pair losing three yield +0.75 per pair but −0.50 per case. Check which mix matches real use. Neither estimate includes cases without a complete pair.
+
 ### What it costs
 
 A missing CLI cost is unknown. New reports store the sum of known amounts in `usd` and count calls without a usable amount in `unpriced`. The full generation subtotal includes every available run record in both folders, even for skipped pairs. The baseline comparison shows a subset of that subtotal. Do not add it twice. Judging and trigger trials are separate. Older reports cannot distinguish missing charges from zero.

@@ -185,6 +185,29 @@ class Tastetest(InTempRepo):
             self.assertNotIn("new", call["prompt"].split("## Request")[1].lower())
             self.assertNotIn("demo", call["prompt"])
 
+    def test_uneven_complete_pairs_can_reverse_the_apparent_gain(self):
+        rows = []
+        for case, count, old, new in (("routine", 3, 2, 4), ("critical", 3, 5, 2)):
+            for i in range(count):
+                for a, b in (("old", "new"), ("new", "old")):
+                    scores = {"old": old, "new": new}
+                    winner = "new" if new > old else "old"
+                    verdict = dict(A=dict(correct=scores[a]), B=dict(correct=scores[b]),
+                                   winner="A" if a == winner else "B")
+                    rows.append(dict(name=f"{case}-{i}", case=case, A=a, B=b, winner=winner,
+                                     usd=0, verdict=verdict))
+        data = dict(criteria=dict(correct="Correct?"), rows=rows, skipped=[])
+        self.write("trial.json", json.dumps(data))
+        self.assertNotIn("Uneven", self.run_tool("show", "trial.json").stdout)
+        for row in rows[-4::2]:
+            row.update(verdict=None, winner=None)
+        self.write("trial.json", json.dumps(data))
+        run = self.run_tool("show", "trial.json")
+        self.assertEqual(run.returncode, 1, run.stderr)
+        self.assertIn("routine=3, critical=1", run.stdout)
+        self.assertIn("correct: +0.75 vs -0.50 (direction reverses)", run.stdout)
+        self.assertEqual(self.calls(), [])
+
     def test_review_reads_saved_pairs_offline(self):
         path = REPO / "examples/tastetest/results/verdicts.json"
         run = self.run_tool("show", path, "--review")

@@ -49,7 +49,7 @@ If the user supplies verdicts, start at step 4. Reading saved results is free. D
 
 4. **Read the results, not only the table.** Run `python3 "$T" show /tmp/tt/verdicts.json --review` to see the reasons and issues without another model call. Count a win for a pair only when both orders agree. Open both versions of the pairs that were lost or split, and the `why` and `problems` in the verdicts file.
 
-5. **Report** the table, the cost, what got worse, and how many pairs it rests on. For a baseline comparison, identify where the extra cost or time bought an improvement. If no benefit is clear, say so. Separate the generation cost from the cost of judging. Report unpriced calls separately and avoid claiming a cost saving from incomplete costs. The baseline breakdown is already included in the generation subtotal.
+5. **Report** the table, the cost, what got worse, and how many pairs it rests on. When counts differ, compare the per-pair and equal-case deltas. If the direction reverses, explain which requests dominate and how the intended workload is distributed. Cases with no complete pairs are absent from both estimates. For a baseline comparison, identify where the extra cost or time bought an improvement. If no benefit is clear, say so. Separate the generation cost from the cost of judging. Report unpriced calls separately and avoid claiming a cost saving from incomplete costs. The baseline breakdown is already included in the generation subtotal.
 
 If the `description` changed, also check that the skill still triggers. `--rivals` adds other skills to compete with:
 

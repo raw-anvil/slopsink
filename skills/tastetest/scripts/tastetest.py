@@ -567,11 +567,23 @@ def report(data: dict, review: bool) -> int:
         return statistics.mean(r["verdict"]["A" if r["A"] == side else "B"][key] for r in rs)
 
     print("| Case | " + " | ".join(keys) + " | old won : tie : new won |\n|" + "---|" * (len(keys) + 2))
-    for case in [*dict.fromkeys(r["case"] for r in rows), None]:
-        rs = [r for r in rows if case in (None, r["case"])]
+    by_case = {}
+    for row in rows:
+        by_case.setdefault(row["case"], []).append(row)
+    for case, rs in [*by_case.items(), (None, rows)]:
         cells = [f"{mean(rs, 'old', k):.1f} -> {mean(rs, 'new', k):.1f}" for k in keys]
         wins = " : ".join(str(sum(r["winner"] == w for r in rs)) for w in ("old", "tie", "new"))
         print(f"| {case or '**all**'} | " + " | ".join(cells) + f" | {wins} |")
+    if len({len(rs) for rs in by_case.values()}) > 1:
+        counts = ", ".join(f"{case}={len(rs) // 2}" for case, rs in by_case.items())
+        print(f"Uneven complete pairs: {counts}. The all row weights each pair equally.")
+        print("New minus old in points, per pair vs equal weight per represented case:")
+        for key in keys:
+            pooled = mean(rows, "new", key) - mean(rows, "old", key)
+            balanced = statistics.mean(mean(rs, "new", key) - mean(rs, "old", key)
+                                       for rs in by_case.values())
+            note = " (direction reverses)" if pooled * balanced < 0 and abs(balanced) > 1e-12 else ""
+            print(f"  {key}: {pooled:+.2f} vs {balanced:+.2f}{note}")
     summarize_pairs(pairs, review)
     if "baseline" in data:
         deltas = [f"{k} {mean(rows, 'new', k) - mean(rows, 'old', k):+.2f}" for k in keys]
