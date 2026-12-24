@@ -1,0 +1,70 @@
+import sys
+
+from helpers import InTempRepo
+
+SCRIPT = "skills/notdone/scripts/evidence.py"
+
+
+class Evidence(InTempRepo):
+    def setUp(self):
+        super().setUp()
+        self.source = self.write("price.py", "price = 5\n")
+        self.write(".gitignore", "cache/\n")
+        self.commit()
+        self.assertEqual(self.check("init", "price", "total").returncode, 0)
+
+    def check(self, *args):
+        return self.run_script(SCRIPT, *args)
+
+    def run_check(self, *command):
+        return self.check("run", "price", "1", "--", *command)
+
+    def status(self):
+        return self.check("status", "price")
+
+    def test_pass_goes_stale_and_reverts_with_content(self):
+        self.assertIn("not run", self.status().stdout)
+        self.assertEqual(self.run_check("true").returncode, 0)
+        self.source.write_text("price = 6\n")
+        self.assertIn("stale", self.status().stdout)
+        self.source.write_text("price = 5\n")
+        self.assertEqual(self.status().returncode, 0)
+        self.source.unlink()
+        self.assertEqual(self.status().returncode, 1)
+
+    def test_untracked_changes_count_but_ignored_outputs_do_not(self):
+        self.run_check("true")
+        self.write("cache/out", "ignored")
+        self.assertEqual(self.status().returncode, 0)
+        self.write("new.py", "new")
+        self.assertIn("stale", self.status().stdout)
+        self.run_check("true")
+        self.commit()
+        self.assertEqual(self.status().returncode, 0)
+
+    def test_a_failed_or_missing_command_replaces_the_last_pass(self):
+        self.run_check("true")
+        self.assertEqual(self.run_check("false").returncode, 1)
+        self.assertIn("failed (exit 1)", self.status().stdout)
+        self.run_check("true")
+        self.assertEqual(self.run_check("./nonexistent").returncode, 2)
+        self.assertIn("unfinished", self.status().stdout)
+
+    def test_edits_during_a_check_never_count_as_passing(self):
+        run = self.run_check(sys.executable, "-c", "open('price.py','w').close()")
+        self.assertEqual(run.returncode, 1)
+        self.assertIn("changed during check", self.status().stdout)
+
+    def test_reports_gaps_without_storing_command_arguments(self):
+        self.check("init", "release", "unit", "integration")
+        self.check("run", "release", "1", "--", "true", "private-arg")
+        result = self.check("status", "release")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("1/2", result.stdout)
+        self.assertNotIn("private-arg", (self.root / ".git/notdone/release.json").read_text())
+        self.assertEqual(self.check("init", "release", "overwrite").returncode, 2)
+
+    def test_invalid_task_or_index_never_runs_command(self):
+        self.assertEqual(self.check("init", "../other", "bad").returncode, 2)
+        self.assertEqual(self.check("run", "price", "0", "--", "touch", "marker").returncode, 2)
+        self.assertFalse((self.root / "marker").exists())

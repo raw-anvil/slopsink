@@ -1,14 +1,15 @@
 # slopsink
 
-**Wash your agent's work before it ships.** Three small checks for Claude Code, for three things agents like to claim without proof.
+**Wash your agent's work before it ships.** Four small checks for Claude Code, for four things agents like to claim without proof.
 
 | Skill | The claim | What it does |
 |---|---|---|
 | [tastetest](#tastetest) | "I improved the skill." | Runs the same requests with and without a skill, or with two versions, then has a judge compare the results without knowing which is which |
 | [samesame](#samesame) | "It's only a refactor, the tests pass." | Breaks the code on purpose to see whether the tests notice, and checks that a file move was only a move |
 | [neveragain](#neveragain) | "Sorry, it won't happen again." | Turns a repeated mistake into a hook that stops it, tested against the mistake itself, or into one written rule |
+| [notdone](#notdone) | "Everything passed." | Maps requirements to checks and flags results from an older version of the working files |
 
-This is version 0.1, an early draft. Each tool has been run for real on the small examples in this repository. None has a track record beyond that.
+This is an early draft. The examples and tests demonstrate individual checks. They do not establish how often the skills help on real projects.
 
 ## Install
 
@@ -19,7 +20,7 @@ In Claude Code:
 /plugin install slopsink@slopsink
 ```
 
-Then ask for `/slopsink:tastetest`, `/slopsink:samesame` or `/slopsink:neveragain`, or describe the job and let Claude pick.
+Then ask for `/slopsink:tastetest`, `/slopsink:samesame`, `/slopsink:neveragain` or `/slopsink:notdone`, or describe the job and let Claude pick.
 
 To take one skill without the plugin, copy its folder. Nothing in it refers to the rest of the repository.
 
@@ -205,12 +206,27 @@ S="$PWD/slopsink/skills/neveragain/scripts/guard.py"
 - **It costs a little on every command and edit:** starting Python once, and one more thing to maintain. Delete guards that no longer earn it.
 - **`history` reads files Claude Code doesn't document,** so an update may break it. The guards don't depend on it.
 
+## notdone
+
+You ran the tests, then made one last edit. Which results still apply? From the root of this repository, try the following with a fresh task name:
+
+```sh
+N=skills/notdone/scripts/evidence.py
+python3 "$N" init handoff "evidence checks" "all repository tests"
+python3 "$N" run handoff 1 -- python3 -m unittest discover -s tests -p test_evidence.py
+python3 "$N" run handoff 2 -- python3 -m unittest discover -s tests
+python3 "$N" status handoff
+```
+
+The runner compares working file contents before and after the command and at review time. An edit makes prior results stale, even for a same-size change. Staging or committing identical contents keeps them current. Status exits 1 for gaps and 2 for setup errors. Nothing blocks a commit.
+
+Labels, program names, results and digests stay under the local Git directory in `notdone/`. Use a new name for a different task. Checks run with your permissions. Review the output for skipped tests and missing assertions. A green status cannot prove the requirements were fully covered. The scan reads tracked and non-ignored untracked files and can be slow on large projects. It excludes service state and ignored files. See [limits and reporting](skills/notdone/SKILL.md).
+
 ## Maybe next
 
 Not built yet:
 
 - **holdup**: stop before an action that is hard to undo, and say what it would touch.
-- **notdone**: compare "done" with what was asked and what was actually run.
 
 ## Also by raw-anvil
 
