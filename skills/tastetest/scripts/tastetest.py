@@ -35,8 +35,7 @@ CRITERIA = {
     "correct": "Does it match the request? Are all the facts to check there, and none wrong or invented?",
     "intact": "Is anything broken: cut off, overlapping, badly formatted, unreadable in dark mode or on a phone?",
 }
-# Leave out the user's own settings, CLAUDE.md, skills and connectors, so that only the
-# skill under test differs. Skills built into Claude Code stay: both versions get them.
+# Limit settings and connectors. User instructions can still apply in a fresh folder.
 ISOLATE = ["--setting-sources", "project", "--strict-mcp-config", "--no-session-persistence"]
 # The answers to the test must not travel with the skill.
 LEAVE_OUT = ("evals", "CHANGELOG.md", ".git")
@@ -244,8 +243,8 @@ def judge(a: argparse.Namespace) -> int:
             not pair[0].get("baseline") or pair[1].get("baseline")
         ):
             raise CannotStart("put the baseline first and the skill second")
-        elif pair[0].get("baseline") and (pair[0]["used_skill"] or not pair[1]["used_skill"]):
-            skipped.append(f"{name}: expected no skill on the left and a skill invocation on the right")
+        elif any(bool(i.get("baseline")) == i["used_skill"] for i in pair):
+            skipped.append(f"{name}: skill invocation did not match the requested comparison")
         elif pair[0].get("baseline") and pair[1].get("tools") is not None and (
             without_skill(pair[1]["tools"]) != pair[0]["tools"]
         ):
@@ -321,15 +320,25 @@ def judge(a: argparse.Namespace) -> int:
     return show(a)
 
 
-def summarize_pairs(rows: list[dict], review: bool) -> None:
+def group_pairs(rows: list[dict]) -> dict[str, list[dict]]:
     pairs: dict[str, list[dict]] = {}
     for row in rows:
         pairs.setdefault(row["name"], []).append(row)
+    return pairs
+
+
+def complete_pair(pair: list[dict]) -> bool:
+    return (len(pair) == 2 and all(r["verdict"] for r in pair)
+            and {(r["A"], r["B"]) for r in pair} == {("old", "new"), ("new", "old")}
+            and pair[0]["case"] == pair[1]["case"])
+
+
+def summarize_pairs(pairs: dict[str, list[dict]], review: bool) -> None:
     counts = dict.fromkeys(("old", "tie", "new", "split", "incomplete"), 0)
     details = []
     for name, pair in pairs.items():
         valid = [r for r in pair if r["verdict"]]
-        if len(valid) != 2 or {r["A"] for r in valid} != {"old", "new"}:
+        if not complete_pair(pair):
             outcome = "incomplete"
         elif valid[0]["winner"] != valid[1]["winner"]:
             outcome = "split"
@@ -367,16 +376,20 @@ def summarize_pairs(rows: list[dict], review: bool) -> None:
 def show(a: argparse.Namespace) -> int:
     data = json.loads(Path(a.out).read_text())
     keys = list(data["criteria"])
-    rows = [r for r in data["rows"] if r["verdict"]]
+    pairs = group_pairs(data["rows"])
+    rows = [r for pair in pairs.values() if complete_pair(pair) for r in pair]
+    received = sum(bool(r["verdict"]) for r in data["rows"])
     if "baseline" in data:
         plain, skill = data["baseline"]["plain"], data["baseline"]["skill"]
         print("Old = no skill, new = with skill. Generation totals for compared pairs:")
         print(f"${plain['usd']:.3f} -> ${skill['usd']:.3f}, {plain['seconds']}s -> {skill['seconds']}s summed across runs.")
     for line in data["skipped"]:
         print(f"skipped {line}")
-    print(f"{len(rows)} of {len(data['rows'])} verdicts, ${sum(r['usd'] for r in data['rows']):.2f}. Cells are mean old -> new, out of 5.\n")
+    print(f"{received} of {len(data['rows'])} verdicts, ${sum(r['usd'] for r in data['rows']):.2f}. Cells are mean old -> new, out of 5.\n")
+    if len(rows) != len(data["rows"]):
+        print(f"Scores and wins use only {len(rows) // 2} complete pairs. Costs include incomplete pairs.")
     if not rows:
-        summarize_pairs(data["rows"], getattr(a, "review", False))
+        summarize_pairs(pairs, getattr(a, "review", False))
         return 1
 
     def mean(rs: list[dict], side: str, key: str) -> float:
@@ -388,7 +401,7 @@ def show(a: argparse.Namespace) -> int:
         cells = [f"{mean(rs, 'old', k):.1f} -> {mean(rs, 'new', k):.1f}" for k in keys]
         wins = " : ".join(str(sum(r["winner"] == w for r in rs)) for w in ("old", "tie", "new"))
         print(f"| {case or '**all**'} | " + " | ".join(cells) + f" | {wins} |")
-    summarize_pairs(data["rows"], getattr(a, "review", False))
+    summarize_pairs(pairs, getattr(a, "review", False))
     if "baseline" in data:
         deltas = [f"{k} {mean(rows, 'new', k) - mean(rows, 'old', k):+.2f}" for k in keys]
         print("With skill minus no skill (points): " + ", ".join(deltas))

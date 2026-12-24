@@ -9,6 +9,10 @@ Compare a skill against no skill or an earlier version on the same requests, jud
 
 **This spends the user's money.** One comparison is `cases x runs x 2` generations plus as many verdicts. Before starting, tell the user the number of runs and the cap (`--max-usd` for each, default $1), and wait for a yes.
 
+## Reviewing saved results
+
+If the user supplies verdicts, start at step 4. Reading saved results is free. Do not rerun paid steps just to fill gaps. Separate incomplete pairs from disagreements. Check for a change hidden by the aggregate, especially a loss on one case offset by a gain on another. Report the number of usable pairs and the cost of failed attempts too.
+
 ## Steps
 
 1. **Write the cases** before editing the skill, if you can. Two to five requests that look like real use:
@@ -64,4 +68,4 @@ python3 "$T" triggers --skill path/to/skill --cases triggers.json --rivals path/
 
 ## Limits
 
-The runs leave out the user's settings, CLAUDE.md, connectors and other skills. They are not a sandbox: the skill runs as the user. Read a skill you did not write before testing it, and add `--tools ...,Bash` only if you trust it.
+The runs limit settings and connectors, but global instructions and built-in skills may still be present. They are not a sandbox: the skill runs as the user. Read a skill you did not write before testing it, and add `--tools ...,Bash` only if you trust it.

@@ -1,7 +1,7 @@
 {
   "name": "slopsink",
   "version": "0.1.0",
-  "description": "Checks for work an agent did: blind before-and-after tests for skills, and proof that a refactor kept its behaviour.",
+  "description": "Checks for work an agent did: blind before-and-after tests for skills, and mutation tests and Python move checks.",
   "author": { "name": "raw-anvil", "url": "https://github.com/raw-anvil" },
   "repository": "https://github.com/raw-anvil/slopsink",
   "license": "MIT",
