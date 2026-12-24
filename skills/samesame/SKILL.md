@@ -26,8 +26,10 @@ The scripts need Python 3.10+, git, and macOS or Linux. Run them from the projec
    python3 "${CLAUDE_SKILL_DIR}/scripts/mutate.py" mutations.json -- pytest -q tests/test_pricing.py
    ```
 
+   Use `--strict` before `--` to classify timeouts and direct signal deaths as inconclusive. Retry those cases before claiming coverage. For CI add `--json` to get counts and individual outcomes on stdout with test logs on stderr. Exit 2 means inconclusive or unusable, 1 means survivors, 0 means all caught.
+
    Run it in the foreground. While it runs, source files are briefly wrong, so do not edit, commit or run other tests in the same checkout.
-4. For every line that says **survived**, strengthen the tests and run again. If a change cannot affect behaviour, say so instead of adding a test for it.
+4. For every line that says **survived**, strengthen the tests and run again. For a quick iteration, add `--only TEXT` before `--` to match part of a mutation name regardless of case. Remove it before reporting full coverage. If a change cannot affect behaviour, say so instead of adding a test for it.
 5. If current behaviour looks like a bug, do not lock it in with a test. Tell the user.
 
 "Caught" means the test command failed. Glance at the output: an import error also counts as a failure, and proves nothing.

@@ -1,11 +1,11 @@
 ---
 name: tastetest
-description: Find out whether an edit to a skill made it better. Runs the old and new version on the same requests and has a judge compare the results without knowing which is which. Use when changing, tuning or comparing versions of a skill, or when asked whether a skill edit helped or whether a skill triggers when it should.
+description: Measure whether a skill helps compared with the same model without it, or whether an edit improved it. Runs the old and new version on the same requests and has a judge compare the results without knowing which is which. Use when changing, tuning or comparing versions of a skill, or when asked whether a skill edit helped or whether a skill triggers when it should.
 ---
 
 # tastetest
 
-Compare two versions of a skill on the same requests, judged blind. Needs the `claude` CLI, Python 3.10+, and git for `--ref`. Skills that make HTML also need Node 22+ and Chrome.
+Compare a skill against no skill or an earlier version on the same requests, judged blind. Needs the `claude` CLI, Python 3.10+, and git for `--ref`. Skills that make HTML also need Node 22+ and Chrome.
 
 **This spends the user's money.** One comparison is `cases x runs x 2` generations plus as many verdicts. Before starting, tell the user the number of runs and the cap (`--max-usd` for each, default $1), and wait for a yes.
 
@@ -31,6 +31,8 @@ Compare two versions of a skill on the same requests, judged blind. Needs the `c
    python3 "$T" make --skill path/to/skill            --cases cases.json --out /tmp/tt/new
    ```
 
+   To measure the value of using the skill, replace the first make command with `python3 "$T" make --baseline --cases cases.json --out /tmp/tt/old`. Keep the same model, tools, cases and run count. The baseline removes the Skill tool automatically. Reuse the new outputs if also comparing versions.
+
    Without `--ref`, the folder is used as it is on disk. Two folders work as well as two commits. If a line says "skill NOT used", that result is not about the skill.
 
 3. **Judge.**
@@ -41,9 +43,9 @@ Compare two versions of a skill on the same requests, judged blind. Needs the `c
 
    Each pair is judged twice with the sides swapped.
 
-4. **Read the results, not only the table.** Open both versions of the pairs that were lost or split, and the `why` and `problems` in the verdicts file.
+4. **Read the results, not only the table.** Run `python3 "$T" show /tmp/tt/verdicts.json --review` to see the reasons and issues without another model call. Count a win for a pair only when both orders agree. Open both versions of the pairs that were lost or split, and the `why` and `problems` in the verdicts file.
 
-5. **Report** the table, the cost, what got worse, and how many pairs it rests on.
+5. **Report** the table, the cost, what got worse, and how many pairs it rests on. For a baseline comparison, identify where the extra cost or time bought an improvement. If no benefit is clear, say so. Separate the generation cost from the cost of judging.
 
 If the `description` changed, also check that the skill still triggers. `--rivals` adds other skills to compete with:
 
