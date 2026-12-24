@@ -180,7 +180,9 @@ From `examples/samesame`, try the stronger tests:
 python3 ../../skills/samesame/scripts/mutate.py mutations.json --strict --json -- python3 -m unittest tests.test_guards > report.json
 ```
 
-With `--strict`, a timeout or a test process killed directly by a signal is inconclusive. Exit 2 takes precedence over survivors (1). Exit 0 means every mutation was caught. Without this flag, timeouts and signals count as caught for compatibility. A shell wrapper may translate a signal into an ordinary failure.
+With `--strict`, test exit 0 means survived and 1 means caught. Other exits, signals and timeouts are inconclusive. This keeps runner errors such as pytest collection failures (2) and empty suites (5) out of the caught count. Use a wrapper if your runner uses different codes. Without this flag all test failures still count as caught for compatibility.
+
+The mutation script itself exits 2 if anything is inconclusive, 1 for survivors only, and 0 when every mutation was caught.
 
 Use `--json` independently or with `--strict`. Test logs go to stderr. Completed runs write `strict`, `counts` and ordered `results` to stdout. Each result has a name, repository-relative file, outcome and returncode (null for timeout, negative for signal). Setup errors and failed baselines exit 2 without a report.
 
@@ -192,7 +194,7 @@ Save the JSON report before changing the tests. Run the same command and mutatio
 python3 ../../skills/samesame/scripts/mutate.py --compare before.json after.json
 ```
 
-A new detection can hide a lost one in the total. The comparison names both. It checks the command arguments, mutation names, file paths and original and mutated bytes. Keep the environment and test selection consistent yourself. Exit 0 means no lost detections, even if some mutations survived both runs. Exit 1 means a detection was lost. Exit 2 means reports cannot be compared or a process timed out or died by signal, even in compatibility mode. Older reports need regenerating.
+A new detection can hide a lost one in the total. The comparison names both. It checks the command arguments, mutation names, file paths and original and mutated bytes. Keep the environment and test selection consistent yourself. Exit 0 means no lost detections, even if some mutations survived both runs. Exit 1 means a detection was lost. Exit 2 means reports cannot be compared or some evidence is inconclusive. Comparisons always apply the strict exit rules to both reports, even if they were generated in compatibility mode. Reports without change identifiers need regenerating.
 
 ### Was the move only a move?
 
@@ -207,7 +209,7 @@ It lists other files that changed beyond imports, for you to read.
 ### What it can't do
 
 - **It only tries the changes you list.** For exhaustive mutation testing, use a dedicated tool such as [mutmut](https://github.com/boxed/mutmut) or [Stryker](https://stryker-mutator.io/).
-- **"Caught" means the test command failed,** for whatever reason. An import error counts too.
+- **Exit 1 can also mean an import error.** Read the failure output even in strict mode.
 - **It runs your tests once per change,** so a slow suite gets slow. Narrow the command.
 - **The move check doesn't see** query counts, transactions, timing, import side effects, or an import that now points at a different thing with the same name.
 

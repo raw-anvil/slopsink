@@ -10,7 +10,7 @@ to the current directory. "find" must occur exactly once in the file.
 
 --compare checks two reports offline. Exit 1 for lost detections, 2 for incomplete evidence.
 --only selects mutations containing TEXT in their name (case insensitive).
---strict treats timeouts and signal deaths as inconclusive (exit 2).
+--strict counts only test exit 1 as caught. Other failures are inconclusive (exit 2).
 --json prints a completed report on stdout and routes test output to stderr.
 
 Exit codes: 0 every mutation was caught, 1 at least one survived, 2 the run is not usable.
@@ -178,6 +178,14 @@ def load(source: Path, root: Path, only: str | None) -> list[tuple[str, Path, by
     return ready
 
 
+def classify(code: int | None, strict: bool) -> str:
+    if code == 0:
+        return "survived"
+    if strict and code != 1:
+        return "inconclusive"
+    return "caught"
+
+
 def compare(before: Path, after: Path) -> int:
     """Compare the same changes under the same test command without touching the project."""
     def read(path: Path) -> tuple[str, dict]:
@@ -193,9 +201,8 @@ def compare(before: Path, after: Path) -> int:
                 code = row["returncode"]
                 if code is not None and type(code) is not int:
                     raise ValueError("invalid returncode")
-                # A killed or timed-out process is never evidence of improvement.
-                indexed[key] = ("inconclusive" if code is None or code < 0 else
-                                "survived" if code == 0 else "caught")
+                # Re-evaluate compatibility reports too. A runner error is not a gain.
+                indexed[key] = classify(code, strict=True)
             return data["command_id"], indexed
         except (KeyError, OSError, ValueError, TypeError) as e:
             raise Unusable(f"cannot compare {path}: {e}. Regenerate both reports with --json.") from None
@@ -293,12 +300,7 @@ def main(argv: list[str]) -> int:
         if stopped:
             print(f"Stopped by signal {stopped}. {path} is back to what it was.", file=sys.stderr)
             return 128 + stopped
-        if code == 0:
-            outcome = "survived"
-        elif strict and (code is None or code < 0):
-            outcome = "inconclusive"
-        else:
-            outcome = "caught"
+        outcome = classify(code, strict)
         counts[outcome] += 1
         results.append({"name": name, "file": str(path.relative_to(root)),
                         "change_id": digest(original) + digest(mutated),
