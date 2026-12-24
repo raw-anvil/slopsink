@@ -121,7 +121,7 @@ Plan a fresh two-arm comparison offline. This command reads the case file withou
 python3 skills/tastetest/scripts/tastetest.py plan --cases examples/tastetest/cases.json --runs 1 --max-usd 0.25
 ```
 
-For two cases this gives eight calls without retries and up to twelve with judge retries, a configured maximum of $3. Use the same `--runs` and optional `--only` on both generation commands and the same `--max-usd` on all three paid commands. The plan assumes fresh outputs and excludes trigger tests.
+For two cases this gives eight calls without retries and up to twelve with judge retries, a configured maximum of $3. Use the same `--runs` and optional `--only` on both generation commands and the same `--max-usd` on all three paid commands. The comparison plan assumes fresh outputs. Add the separate trigger budget from `python3 skills/tastetest/scripts/tastetest.py plan --triggers --cases examples/tastetest/triggers.json --runs 2 --max-usd 0.25` if you also evaluate activation. Use the same runs and cap for `triggers`. Identical queries with opposite labels are rejected before any calls.
 
 One comparison is cases × runs × 2 documents, plus as many verdicts. The table above cost **$0.79**: $0.46 to write and $0.33 to judge. Longer documents, HTML screenshots and larger models cost more. The default per-call cap is $1. If you omit `--max-usd` on `judge`, it uses the lowest of $1, the paired generation caps and the previous report’s cap on retry. Older files without a saved cap count as $1. An explicit cap overrides this default. The offline plan does not enforce a total budget.
 

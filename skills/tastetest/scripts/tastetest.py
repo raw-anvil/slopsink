@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Run two versions of a skill on the same requests and judge the results blind.
 
-  tastetest.py plan     --cases CASES.json [--runs N] [--only ID ...] [--max-usd USD]
+  tastetest.py plan     --cases CASES.json [--triggers] [--runs N] [--only ID ...] [--max-usd USD]
   tastetest.py make     (--skill DIR | --baseline) --cases CASES.json --out DIR [--ref COMMIT]
   tastetest.py judge    OLD_DIR NEW_DIR --cases CASES.json --out VERDICTS.json [--retry PREVIOUS.json]
   tastetest.py show     VERDICTS.json [--review]
@@ -188,6 +188,15 @@ JUDGE_ATTEMPTS = 2
 
 
 def plan(a: argparse.Namespace) -> int:
+    if a.triggers:
+        if a.only:
+            raise CannotStart("--only selects generation cases, not trigger queries")
+        cases = trigger_cases(a.cases)
+        check_labels(cases)
+        calls = len(cases) * a.runs
+        cap = Decimal(str(a.max_usd))
+        print(f"{len(cases)} queries, {calls} trigger calls. Configured maximum: ${calls * cap} at ${cap} per call.")
+        return 0
     chosen = select_cases(a)
     pairs = len(chosen) * a.runs
     generations = pairs * 2
@@ -585,6 +594,15 @@ def trigger_cases(path: str) -> list[dict]:
         raise CannotStart(f"cannot use {path}: {e!r}") from None
 
 
+def check_labels(cases: list[dict]) -> None:
+    seen = {}
+    for index, case in enumerate(cases, 1):
+        query, expected = case["query"], case["should_trigger"]
+        first, label = seen.setdefault(query, (index, expected))
+        if label != expected:
+            raise CannotStart(f"conflicting should_trigger labels for identical queries in rows {first} and {index}")
+
+
 def trigger_status(fired: int, runs: int, expected: bool, attempts: int) -> str:
     if not all(type(n) is int for n in (fired, runs, attempts)) or not 0 <= fired <= runs <= attempts:
         raise CannotStart("expected 0 <= fired <= runs <= attempts")
@@ -599,6 +617,12 @@ def trigger_status(fired: int, runs: int, expected: bool, attempts: int) -> str:
 
 def show_triggers(a: argparse.Namespace) -> int:
     rows = trigger_cases(a.out)
+    try:
+        check_labels(rows)
+    except CannotStart:
+        if all(type(r.get("usd")) in (int, float) for r in rows):
+            print(f"Reported cost: {price(subtotal(rows))}")
+        raise
     totals = dict.fromkeys(("ok", "miss", "false positive", "split", "incomplete"), 0)
     missed = unexpected = positives = negatives = 0
     for row in rows:
@@ -629,6 +653,7 @@ def show_triggers(a: argparse.Namespace) -> int:
 
 def triggers(a: argparse.Namespace) -> int:
     cases = trigger_cases(a.cases)
+    check_labels(cases)
     skill = Path(a.skill).resolve()
     with tempfile.TemporaryDirectory(prefix="tastetest-") as t:
         root = Path(t)
@@ -677,6 +702,7 @@ def main() -> int:
         if name in ("plan", "make"):
             s.add_argument("--only", nargs="+", metavar="ID")
         if name == "plan":
+            s.add_argument("--triggers", action="store_true", help="plan trigger calls instead of a paired comparison")
             continue
         s.add_argument("--out", required=True)
         s.add_argument("--model", default="sonnet")
