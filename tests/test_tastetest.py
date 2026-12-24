@@ -78,6 +78,27 @@ class Tastetest(InTempRepo):
         self.assertIn("$4.50", run.stdout)
         self.assertEqual(self.calls(), [])
 
+    def test_invalid_rubric_never_reaches_generation_or_judging(self):
+        for criteria in ([], ["correct"], None, {}, {" ": "OK?"}, {"correct": " "},
+                         {"correct": 1}, {"problems": "Does it have issues?"}):
+            with self.subTest(criteria=criteria):
+                self.write("cases.json", json.dumps(CASES | {"criteria": criteria}))
+                for run in (self.run_tool("plan", "--cases", "cases.json"),
+                            self.make("out", "GOOD"), self.judge()):
+                    self.assertEqual(run.returncode, 2, run.stderr)
+                    self.assertIn("criteria", run.stderr)
+        self.assertFalse((self.temp / "out").exists())
+        self.assertEqual(self.calls(), [])
+
+    def test_custom_rubric_survives_both_orders(self):
+        criteria = {"correct": "Does it match the request?"}
+        self.write("cases.json", json.dumps(CASES | {"criteria": criteria}))
+        self.make("old", "BAD")
+        self.make("new", "GOOD")
+        judged = self.judge()
+        self.assertEqual(judged.returncode, 0, judged.stderr)
+        self.assertEqual(json.loads((self.temp / "v.json").read_text())["criteria"], criteria)
+
     def test_invalid_budgets_and_reserved_outputs_never_start(self):
         for value in ("nan", "inf", "-1", "0"):
             run = self.make("out", "GOOD", "--max-usd", value)
