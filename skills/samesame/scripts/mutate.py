@@ -1,11 +1,15 @@
 #!/usr/bin/env python3
 """Break the code on purpose, one small change at a time, and see whether the tests notice.
 
-  mutate.py MUTATIONS.json [--timeout SECONDS] -- TEST COMMAND...
+  mutate.py MUTATIONS.json [--only TEXT] [--timeout SECONDS] [--strict] [--json] -- TEST COMMAND...
   mutate.py --restore
 
 MUTATIONS.json is a list of {"name", "file", "find", "replace"}. Paths are relative
 to the current directory. "find" must occur exactly once in the file.
+
+--only selects mutations containing TEXT in their name (case insensitive).
+--strict treats timeouts and signal deaths as inconclusive (exit 2).
+--json prints a completed report on stdout and routes test output to stderr.
 
 Exit codes: 0 every mutation was caught, 1 at least one survived, 2 the run is not usable.
 
@@ -19,6 +23,7 @@ import ast
 import fcntl
 import hashlib
 import json
+import math
 import os
 import signal
 import subprocess
@@ -109,13 +114,14 @@ class Backup:
         return str(path)
 
 
-def run(command: list[str], timeout: float) -> int | None:
+def run(command: list[str], timeout: float, report_json: bool) -> int | None:
     """Exit code of the test command, or None when it timed out."""
     global child
     # A .pyc compiled from mutated source must not outlive the mutation.
     env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1"}
     try:
-        child = subprocess.Popen(command, env=env, start_new_session=True, stdin=subprocess.DEVNULL)
+        child = subprocess.Popen(command, env=env, start_new_session=True, stdin=subprocess.DEVNULL,
+                                 stdout=sys.stderr if report_json else None)
     except OSError as e:
         raise Unusable(f"cannot run {command[0]}: {e.strerror}") from None
     if stopped:
@@ -128,7 +134,7 @@ def run(command: list[str], timeout: float) -> int | None:
         return None
 
 
-def load(source: Path, root: Path) -> list[tuple[str, Path, bytes, bytes]]:
+def load(source: Path, root: Path, only: str | None) -> list[tuple[str, Path, bytes, bytes]]:
     """Check every mutation before running anything."""
     try:
         items = json.loads(source.read_text())
@@ -140,6 +146,8 @@ def load(source: Path, root: Path) -> list[tuple[str, Path, bytes, bytes]]:
     for n, m in enumerate(items, 1):
         if not isinstance(m, dict) or not all(isinstance(m.get(k), str) for k in ("name", "file", "find", "replace")):
             problems.append(f"#{n}: needs name, file, find and replace, all strings")
+            continue
+        if only and only.casefold() not in m["name"].casefold():
             continue
         path = Path(m["file"]).resolve()
         if not path.is_relative_to(root) or not path.is_file():
@@ -163,6 +171,8 @@ def load(source: Path, root: Path) -> list[tuple[str, Path, bytes, bytes]]:
             ready.append((m["name"], path, data, mutated))
     if problems:
         raise Unusable("fix the mutation list first:\n  " + "\n  ".join(problems))
+    if not ready:
+        raise Unusable(f"no mutation names contain {only!r}")
     return ready
 
 
@@ -174,8 +184,9 @@ def main(argv: list[str]) -> int:
         signal.signal(s, on_signal)
     root = git_path("--show-toplevel")
     backup = Backup(git_path("--absolute-git-dir") / "samesame")
+    report_json = "--" in argv and "--json" in argv[:argv.index("--")]
     if found := backup.restore():
-        print(f"Restored {found} from an interrupted run.")
+        print(f"Restored {found} from an interrupted run.", file=sys.stderr if report_json else sys.stdout)
     if argv == ["--restore"]:
         if not found:
             print("Nothing to restore.")
@@ -185,6 +196,17 @@ def main(argv: list[str]) -> int:
         raise Unusable("put the test command after --")
     cut = argv.index("--")
     options, command = argv[:cut], argv[cut + 1 :]
+    strict = "--strict" in options
+    for flag in ("--strict", "--json"):
+        if flag in options:
+            options.remove(flag)
+    only = None
+    if "--only" in options:
+        at = options.index("--only")
+        if at + 1 >= len(options) or not options[at + 1].strip():
+            raise Unusable("--only needs part of a mutation name")
+        only = options[at + 1]
+        del options[at : at + 2]
     timeout = 600.0
     if "--timeout" in options:
         at = options.index("--timeout")
@@ -192,38 +214,58 @@ def main(argv: list[str]) -> int:
             timeout = float(options[at + 1])
         except (IndexError, ValueError):
             raise Unusable("--timeout needs a number of seconds") from None
+        if not math.isfinite(timeout) or timeout <= 0:
+            raise Unusable("--timeout must be finite and positive")
         del options[at : at + 2]
     if len(options) != 1 or not command:
-        raise Unusable("usage: mutate.py MUTATIONS.json [--timeout SECONDS] -- TEST COMMAND...")
-    mutations = load(Path(options[0]), root)
+        raise Unusable("usage: mutate.py MUTATIONS.json [--only TEXT] [--timeout SECONDS] [--strict] [--json] -- TEST COMMAND...")
+    mutations = load(Path(options[0]), root, only)
 
-    code = run(command, timeout)
+    code = run(command, timeout, report_json)
     if stopped:
         return 128 + stopped
     if code != 0:
         raise Unusable(f"the tests must pass before anything is broken ({'timed out' if code is None else f'exit {code}'})")
 
-    rows, survived = [], 0
+    results = []
+    counts = {"caught": 0, "survived": 0, "inconclusive": 0}
     for name, path, original, mutated in mutations:
         if path.read_bytes() != original:
             raise Unusable(f"{path} changed during the run")
         backup.save(path, original, mutated)
         write(path, mutated)
         try:
-            code = 0 if stopped else run(command, timeout)
+            code = 0 if stopped else run(command, timeout, report_json)
         finally:
             backup.restore()
         if stopped:
             print(f"Stopped by signal {stopped}. {path} is back to what it was.", file=sys.stderr)
             return 128 + stopped
-        survived += code == 0
-        outcome = "**survived**" if code == 0 else "caught (timed out)" if code is None else f"caught (exit {code})"
-        rows.append(f"| {name} | {outcome} |")
+        if code == 0:
+            outcome = "survived"
+        elif strict and (code is None or code < 0):
+            outcome = "inconclusive"
+        else:
+            outcome = "caught"
+        counts[outcome] += 1
+        results.append({"name": name, "file": str(path.relative_to(root)),
+                        "outcome": outcome, "returncode": code})
 
-    print("\n| What was broken | Tests |\n|---|---|")
-    print("\n".join(rows))
-    print(f"\n{len(rows) - survived} of {len(rows)} caught.")
-    return 1 if survived else 0
+    if report_json:
+        print(json.dumps({"strict": strict, "counts": counts, "results": results}))
+    else:
+        print("\n| What was broken | Tests |\n|---|---|")
+        for result in results:
+            code = result["returncode"]
+            detail = "timed out" if code is None else f"signal {-code}" if code < 0 else f"exit {code}"
+            label = "**survived**" if code == 0 else f"{result['outcome']} ({detail})"
+            print(f"| {result['name']} | {label} |")
+        print(f"\n{counts['caught']} of {len(results)} caught.")
+        if counts["inconclusive"]:
+            print(f"{counts['inconclusive']} inconclusive. Check the test runner and retry.")
+    if counts["inconclusive"]:
+        return 2
+    return 1 if counts["survived"] else 0
 
 
 if __name__ == "__main__":

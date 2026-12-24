@@ -42,6 +42,36 @@ class Tastetest(InTempRepo):
     def calls(self):
         return [json.loads(line) for line in self.log.read_text().splitlines()]
 
+    def test_baseline_uses_no_skill_and_reports_incremental_value(self):
+        run = self.run_tool("make", "--baseline", "--cases", "cases.json", "--out", self.temp / "old")
+        self.assertEqual(run.returncode, 0, run.stderr)
+        for call in self.calls():
+            self.assertEqual(call["files"], [])
+            self.assertNotIn("skill", call["prompt"].lower())
+            for flag in ("--tools", "--allowedTools"):
+                self.assertEqual(call["args"][call["args"].index(flag) + 1], "Read,Write,Edit,Glob,Grep")
+        self.make("new", "GOOD")
+        run = self.judge()
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertIn("correct +3.00", run.stdout)
+        self.assertIn("$0.040 -> $0.040", run.stdout)
+        self.assertIn("4 new", run.stdout)
+        self.assertIn("Old = no skill", self.run_tool("show", self.temp / "v.json").stdout)
+        for call in self.calls()[-8:]:
+            self.assertNotIn("baseline", call["prompt"])
+
+    def test_baseline_skips_unused_skill_and_missing_artifacts(self):
+        self.run_tool("make", "--baseline", "--cases", "cases.json", "--out", self.temp / "old")
+        self.make("new", "GOOD")
+        path = self.temp / "new/one-1/info.json"
+        path.write_text(json.dumps(json.loads(path.read_text()) | {"used_skill": False}))
+        (self.temp / "old/two-2/out.md").unlink()
+        run = self.judge()
+        self.assertEqual(run.returncode, 1, run.stderr)
+        self.assertIn("skill invocation", run.stdout)
+        self.assertIn("output files changed", run.stdout)
+        self.assertEqual(len(self.rows()), 4)
+
     def test_the_better_version_wins_wherever_it_sits(self):
         for old, new, winner in (("BAD", "GOOD", "new"), ("GOOD", "BAD", "old")):
             with self.subTest(winner):
@@ -66,6 +96,27 @@ class Tastetest(InTempRepo):
             self.assertEqual(call["files"], ["A/out.md", "B/out.md"])
             self.assertNotIn("new", call["prompt"].split("## Request")[1].lower())
             self.assertNotIn("demo", call["prompt"])
+
+    def test_review_reads_saved_pairs_offline(self):
+        path = REPO / "examples/tastetest/results/verdicts.json"
+        run = self.run_tool("show", path, "--review")
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertIn("1 old, 1 tie, 1 new, 3 split, 0 incomplete", run.stdout)
+        self.assertIn("breaking-1 (split, lower correct score)", run.stdout)
+        self.assertIn("New: Leaves out the parser split", run.stdout)
+        self.assertNotIn("New: The 'Internal changes' section", run.stdout)
+        self.assertEqual(self.calls(), [])
+
+    def test_incomplete_pair_is_never_a_win(self):
+        data = json.loads((REPO / "examples/tastetest/results/verdicts.json").read_text())
+        data["rows"] = data["rows"][:2]
+        for row in reversed(data["rows"]):
+            row.update(verdict=None, winner=None)
+            self.write("partial.json", json.dumps(data))
+            run = self.run_tool("show", "partial.json", "--review")
+            self.assertEqual(run.returncode, 1)
+            self.assertIn("0 old, 0 tie, 0 new, 0 split, 1 incomplete", run.stdout)
+            self.assertIn("breaking-1 (incomplete", run.stdout)
 
     def test_position_bias_is_visible(self):
         self.make("old", "BAD")

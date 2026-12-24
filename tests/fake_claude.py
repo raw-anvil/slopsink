@@ -32,6 +32,8 @@ if Path("A").is_dir():
     keys = ["opening", "fit", "read", "correct", "intact"]
     winner = "tie" if score["A"] == score["B"] else max("AB", key=score.get)
     answer = "no idea" if mode == "mumble" else json.dumps({s: {k: str(score[s]) if mode == "strings" else score[s] for k in keys} for s in "AB"} | {"winner": winner, "why": "x"})
+elif not Path(".claude/skills").exists():
+    Path("out.md").write_text("PLAIN")
 else:
     skill = next(Path(".claude/skills").glob("demo/SKILL.md"))
     body = skill.read_text()

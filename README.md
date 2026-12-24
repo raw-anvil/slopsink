@@ -4,7 +4,7 @@
 
 | Skill | The claim | What it does |
 |---|---|---|
-| [tastetest](#tastetest) | "I improved the skill." | Runs the old and new version on the same requests, then has a judge compare the results without knowing which is which |
+| [tastetest](#tastetest) | "I improved the skill." | Runs the same requests with and without a skill, or with two versions, then has a judge compare the results without knowing which is which |
 | [samesame](#samesame) | "It's only a refactor, the tests pass." | Breaks the code on purpose to see whether the tests notice, and checks that a file move was only a move |
 
 This is version 0.1, an early draft. Each tool has been run for real on the small examples in this repository. Neither has a track record beyond that.
@@ -36,6 +36,23 @@ You edit a skill, read one result, and it looks better. You also knew which one 
 
 tastetest gives both versions the same requests and hides the labels. Each pair is judged twice with the sides swapped, so a judge that just prefers whatever comes first shows up in the numbers.
 
+### Does the skill add value?
+
+Start with the same model without the skill. In our [two-request trial](examples/tastetest/results/baseline/README.md), the edited release-note skill cost about 80% more to run and won none of four verdicts. Three were ties. This is a reason to investigate before adopting it.
+
+To repeat the trial from the repository root with the Claude CLI, run the following. Each call is capped at $0.25. Four generations plus four verdicts with up to two attempts per verdict cost at most $3 in configured budgets.
+
+```sh
+T=skills/tastetest/scripts/tastetest.py
+C=examples/tastetest/cases.json
+D=$(mktemp -d)
+python3 "$T" make --baseline --cases "$C" --runs 1 --out "$D/plain" --max-usd 0.25
+python3 "$T" make --skill examples/tastetest/after/release-note --cases "$C" --runs 1 --out "$D/skill" --max-usd 0.25
+python3 "$T" judge "$D/plain" "$D/skill" --cases "$C" --out "$D/verdicts.json" --max-usd 0.25
+```
+
+The baseline omits the skill folder, the invocation instruction and the Skill tool. Keep the other tools identical. Pass the baseline first. The report shows score changes, generation costs and summed run times. Pairs missing the expected skill invocation are skipped.
+
 ### What happened on the example
 
 We took a vague [release-note skill](examples/tastetest/before/release-note/SKILL.md) and wrote a [stricter one](examples/tastetest/after/release-note/SKILL.md): lead with what to do before upgrading, drop internal changes, invent nothing. It looks like an obvious improvement. Two requests, three runs each, Claude Sonnet 5.6 writing and judging:
@@ -50,6 +67,14 @@ We took a vague [release-note skill](examples/tastetest/before/release-note/SKIL
 
 [Read all 12 documents and 12 verdicts](examples/tastetest/results/README.md)
 
+Review the saved example offline from the repository root:
+
+```sh
+python3 skills/tastetest/scripts/tastetest.py show examples/tastetest/results/verdicts.json --review
+```
+
+The table counts individual verdicts. The pair summary counts each comparison once. In this example the old version won both orders once, the new version won both once, one pair tied twice and three split. A missing verdict makes a pair incomplete. `--review` shows the reasons for losses, splits, incomplete pairs and any drop in `correct`, with the A/B labels decoded for each verdict. These flags are for review and do not change the exit status.
+
 ### What it costs
 
 One comparison is cases × runs × 2 documents, plus as many verdicts. The table above cost **$0.79**: $0.46 to write and $0.33 to judge. Longer documents, HTML screenshots and larger models cost more. Every `claude` run has a cap, $1 unless you change `--max-usd`.
@@ -61,7 +86,7 @@ One comparison is cases × runs × 2 documents, plus as many verdicts. The table
 - **It isn't a sandbox.** Your settings, CLAUDE.md, connectors and other skills are left out, but the skill still runs as you. Bash is off unless you allow it.
 - **It compares one output file per request.** Skills whose value is in what they do to a codebase don't fit yet.
 
-To score a plugin against having no plugin, Claude Code has `claude plugin eval` built in. tastetest is for comparing two versions of one skill.
+For a whole plugin, Claude Code also has `claude plugin eval`.
 
 ## samesame
 
@@ -85,9 +110,21 @@ cd slopsink/examples/samesame
 python3 ../../skills/samesame/scripts/mutate.py mutations.json -- python3 -m unittest tests.test_rubber_stamp
 ```
 
-This works with any language and any test command.
+This works with any language and any test command. While improving a test, add `--only discount` before `--` to rerun just the two discount mutations. Matching uses a case-insensitive substring of the mutation name. The baseline still runs. Remove the filter for a full count.
 
 **Your uncommitted work.** This tool edits your files for a moment, so each one is backed up inside `.git` first and put back byte for byte. We test this with uncommitted changes, Ctrl-C, SIGTERM and SIGKILL. After a SIGKILL or a power cut, the next run or `mutate.py --restore` repairs the file. If something else edited the file meanwhile, it is left alone and you are told where the original is.
+
+### Running in CI
+
+From `examples/samesame`, try the stronger tests:
+
+```sh
+python3 ../../skills/samesame/scripts/mutate.py mutations.json --strict --json -- python3 -m unittest tests.test_guards > report.json
+```
+
+With `--strict`, a timeout or a test process killed directly by a signal is inconclusive. Exit 2 takes precedence over survivors (1). Exit 0 means every mutation was caught. Without this flag, timeouts and signals count as caught for compatibility. A shell wrapper may translate a signal into an ordinary failure.
+
+Use `--json` independently or with `--strict`. Test logs go to stderr. Completed runs write `strict`, `counts` and ordered `results` to stdout. Each result has a name, repository-relative file, outcome and returncode (null for timeout, negative for signal). Setup errors and failed baselines exit 2 without a report.
 
 ### Was the move only a move?
 

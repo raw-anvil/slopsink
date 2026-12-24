@@ -146,3 +146,46 @@ class Mutate(InTempRepo):
         first.terminate()
         first.wait(timeout=20)
         self.assertIn("one", target.read_text())
+
+    def test_strict_json_mixed_results(self):
+        target = self.write("a.txt", "original")
+        self.mutations(*[(v, "a.txt", "original", v) for v in ("pass", "fail", "kill")])
+        command = """import os, signal
+print('runner log', flush=True)
+value = open('a.txt').read()
+if value == 'kill':
+    os.kill(os.getpid(), signal.SIGTERM)
+raise SystemExit(int(value == 'fail'))
+"""
+        run = self.run_script(SCRIPT, "m.json", "--strict", "--json", "--", PY, "-c", command)
+        self.assertEqual(run.returncode, 2, run.stderr)
+        report = json.loads(run.stdout)
+        self.assertEqual(report["counts"], {"caught": 1, "survived": 1, "inconclusive": 1})
+        self.assertEqual([r["returncode"] for r in report["results"]], [0, 1, -signal.SIGTERM])
+        self.assertEqual(run.stderr.count("runner log"), 4)
+        self.assertEqual(target.read_text(), "original")
+
+    def test_strict_timeout(self):
+        target, command = self.slow_setup()
+        run = self.run_script(SCRIPT, "m.json", "--timeout", "1", "--strict", "--", *command)
+        self.assertEqual(run.returncode, 2)
+        self.assertIn("inconclusive (timed out)", run.stdout)
+        self.assertIn("0 of 1 caught", run.stdout)
+        self.assertIn("one", target.read_text())
+
+    def test_invalid_timeout(self):
+        for value in ("0", "-1", "nan", "inf"):
+            run = self.run_script(SCRIPT, "m.json", "--timeout", value, "--", "true")
+            self.assertEqual(run.returncode, 2)
+            self.assertIn("finite and positive", run.stderr)
+
+    def test_only_filters_before_loading_files(self):
+        self.write("a.txt", "one")
+        self.mutations(("Discount rounds up", "a.txt", "one", "two"),
+                       ("shipping", "missing.txt", "a", "b"))
+        run = self.run_script(SCRIPT, "m.json", "--only", "discount", "--json", "--", "true")
+        self.assertEqual(run.returncode, 1, run.stderr)
+        self.assertEqual([r["name"] for r in json.loads(run.stdout)["results"]], ["Discount rounds up"])
+        run = self.run_script(SCRIPT, "m.json", "--only", "tax", "--", "touch", "started")
+        self.assertEqual(run.returncode, 2)
+        self.assertFalse((self.root / "started").exists())
