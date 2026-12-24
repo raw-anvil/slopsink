@@ -32,7 +32,9 @@ Use a foreground check. If the wrapper stops, the command can still be running. 
 - For screenshots, external deployments and other manual evidence, record what you actually observed separately. Never substitute a trivial passing command.
 - If a check is unavailable, say what remains unknown and why. Report verified parts without blocking unrelated work.
 
-The snapshot covers tracked and non-ignored untracked working files, including executable flags and symlink targets. It does not capture the staged version, external symlink contents, ignored files, services, dependencies or transient changes reverted during the command. Submodules need separate verification. Reading all working files may be expensive in large repositories.
+Before claiming that a commit was tested, compare the tested snapshot to the exact files that will ship. Use `python3 "$N" status pricing-42 --staged` for the complete Git index, or `python3 "$N" status pricing-42 --commit HEAD` for a commit. These commands do not stage, check out or rerun anything. Partial staging can leave the working copy green and the index stale. Explain the difference instead of staging unrelated edits to make the check pass.
+
+The snapshot covers tracked and non-ignored untracked working files, including executable flags and symlink targets. The Git comparisons use raw blob bytes. Line-ending conversions, clean filters or untracked files can cause a mismatch. The snapshot does not capture external symlink contents, ignored files, services, dependencies or transient changes reverted during the command. Submodules need separate verification. Reading all working files may be expensive in large repositories.
 
 ## Report
 

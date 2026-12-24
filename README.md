@@ -284,6 +284,17 @@ python3 "$N" status handoff
 
 The runner compares working file contents before and after the command and at review time. An edit makes prior results stale, even for a same-size change. Staging or committing identical contents keeps them current. Status exits 1 for gaps and 2 for setup errors. Nothing blocks a commit.
 
+### Did the tested files make it into the commit?
+
+If you staged an earlier version, a passing working copy can still produce a broken commit. Check the complete index before committing or a specific commit afterwards:
+
+```sh
+python3 "$N" status handoff --staged
+python3 "$N" status handoff --commit HEAD
+```
+
+Both compare the original test snapshot with Git's stored bytes, paths, executable bits and symlink targets. Neither modifies the index or switches branches. A tested untracked file, a partially staged change or a line-ending filter can make the comparison stale. A match verifies file equality only. The commands do not execute tests again or verify remote deployment.
+
 An interrupted run stays unfinished. The foreground check inherits a per-task lock so another run cannot replace that result while the checker holds it. Wait for the checker to exit before retrying. Other tasks remain available.
 
 Labels, program names, results and digests stay under the local Git directory in `notdone/`. Use a new name for a different task. Checks run with your permissions. Review the output for skipped tests and missing assertions. A green status cannot prove the requirements were fully covered. The scan reads tracked and non-ignored untracked files and can be slow on large projects. It excludes service state and ignored files. See [limits and reporting](skills/notdone/SKILL.md).

@@ -4,7 +4,7 @@
 Run from the git root:
   evidence.py init TASK 'first requirement' 'second requirement'
   evidence.py run TASK 1 -- COMMAND [ARGS...]
-  evidence.py status TASK
+  evidence.py status TASK [--staged | --commit REV]
 
 Exit 0 if the requested operation passed, 1 for gaps or failures, 2 for usage/setup.
 The command runs as you. Only run checks you trust. No shell is added.
@@ -49,6 +49,59 @@ def snapshot() -> str:
     return total.hexdigest()
 
 
+def git_snapshot(commit: str | None) -> str:
+    """Match stored Git blobs to the working-file digest without a checkout."""
+    if commit is not None:
+        oid = git("rev-parse", "--verify", "--end-of-options", f"{commit}^{{commit}}").decode().strip()
+        entries = git("ls-tree", "-rz", oid)
+        print(f"Checking committed files at {oid}")
+    else:
+        entries = git("ls-files", "--stage", "-z")
+        # git add -N advertises an empty blob that a commit would not include.
+        diff = ("diff", "--cached", "--no-renames", "--no-ext-diff", "--name-only", "-z")
+        intent = set(git(*diff, "--ita-visible-in-index").split(b"\0"))
+        intent.difference_update(git(*diff, "--ita-invisible-in-index").split(b"\0"))
+        print("Checking staged files")
+    blobs = {}
+    for entry in entries.split(b"\0"):
+        if not entry:
+            continue
+        metadata, name = entry.split(b"\t", 1)
+        mode, second, third = metadata.split()
+        if commit is None:
+            if third != b"0":
+                raise ValueError("resolve index conflicts before checking staged files")
+            if name in intent:
+                continue
+        kind = {b"100644": b"F", b"100755": b"X", b"120000": b"L"}.get(mode)
+        if not kind:
+            raise ValueError(f"unsupported Git entry: {os.fsdecode(name)}")
+        blobs[name] = (kind, third if commit is not None else second)
+
+    total = hashlib.sha256()
+    with subprocess.Popen(["git", "cat-file", "--batch"], stdin=subprocess.PIPE, stdout=subprocess.PIPE) as proc:
+        for name, (kind, blob) in sorted(blobs.items()):
+            proc.stdin.write(blob + b"\n")
+            proc.stdin.flush()
+            header = proc.stdout.readline().split()
+            if len(header) != 3 or header[:2] != [blob, b"blob"]:
+                raise ValueError(f"cannot read Git blob for {os.fsdecode(name)}")
+            remaining = int(header[2])
+            digest = hashlib.sha256()
+            while remaining:
+                chunk = proc.stdout.read(min(remaining, 1024 * 1024))
+                if not chunk:
+                    raise ValueError("truncated Git blob")
+                digest.update(chunk)
+                remaining -= len(chunk)
+            if proc.stdout.read(1) != b"\n":
+                raise ValueError("invalid Git blob terminator")
+            total.update(name + b"\0" + kind + digest.digest())
+    if proc.returncode:
+        raise ValueError("git cat-file did not finish successfully")
+    return total.hexdigest()
+
+
 def save(path: Path, rows: list[dict]) -> None:
     draft = path.with_suffix(".tmp")
     draft.write_text(json.dumps(rows, ensure_ascii=False, indent=2) + "\n")
@@ -87,7 +140,9 @@ def execute(args: argparse.Namespace, path: Path, lock_fd: int) -> int:
         print(f"{args.index}. {row['label']} — {row['state']}", file=sys.stderr)
         return int(row["state"] != "passed")
 
-    current = snapshot() if args.action == "status" else None
+    current = None
+    if args.action == "status":
+        current = git_snapshot(args.commit) if args.staged or args.commit is not None else snapshot()
     gaps = 0
     for number, row in enumerate(rows, 1):
         state = row.get("state", "not run")
@@ -107,6 +162,10 @@ def main() -> int:
     for action in ("init", "run", "status"):
         cmd = sub.add_parser(action)
         cmd.add_argument("task")
+        if action == "status":
+            target = cmd.add_mutually_exclusive_group()
+            target.add_argument("--staged", action="store_true", help="compare with the full Git index")
+            target.add_argument("--commit", metavar="REV", help="compare with a committed tree, e.g. HEAD")
         if action == "init":
             cmd.add_argument("labels", nargs="+")
         if action == "run":
