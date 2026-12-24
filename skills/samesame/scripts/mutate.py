@@ -145,6 +145,7 @@ def load(source: Path, root: Path, only: str | None) -> list[tuple[str, Path, by
     if not isinstance(items, list) or not items:
         raise Unusable(f"{source} must be a non-empty list")
     ready, problems = [], []
+    seen = {}
     for n, m in enumerate(items, 1):
         if not isinstance(m, dict) or not all(isinstance(m.get(k), str) for k in ("name", "file", "find", "replace")):
             problems.append(f"#{n}: needs name, file, find and replace, all strings")
@@ -170,6 +171,11 @@ def load(source: Path, root: Path, only: str | None) -> list[tuple[str, Path, by
                     # Any test would "catch" a file that does not parse, which proves nothing.
                     problems.append(f"{m['name']}: the changed file is not valid Python")
                     continue
+            key = (path, digest(mutated))
+            if key in seen:
+                print(f"Skipping {m['name']!r}: same change as {seen[key]!r} in {path}", file=sys.stderr)
+                continue
+            seen[key] = m["name"]
             ready.append((m["name"], path, data, mutated))
     if problems:
         raise Unusable("fix the mutation list first:\n  " + "\n  ".join(problems))
@@ -193,16 +199,27 @@ def compare(before: Path, after: Path) -> int:
             data = json.loads(path.read_text())
             if not data["results"] or not isinstance(data["command_id"], str):
                 raise ValueError("missing run metadata")
-            indexed = {}
+            if type(data["strict"]) is not bool:
+                raise ValueError("invalid strict flag")
+            indexed, changes = {}, set()
+            counts = {"caught": 0, "survived": 0, "inconclusive": 0}
             for row in data["results"]:
                 key = (row["file"], row["name"], row["change_id"])
-                if key in indexed:
+                change = (row["file"], row["change_id"])
+                if change in changes:
                     raise ValueError(f"duplicate mutation: {row['name']}")
+                changes.add(change)
                 code = row["returncode"]
                 if code is not None and type(code) is not int:
                     raise ValueError("invalid returncode")
+                outcome = classify(code, data["strict"])
+                if row["outcome"] != outcome:
+                    raise ValueError(f"outcome disagrees with returncode for {row['name']}")
+                counts[outcome] += 1
                 # Re-evaluate compatibility reports too. A runner error is not a gain.
                 indexed[key] = classify(code, strict=True)
+            if data["counts"] != counts or any(type(n) is not int for n in data["counts"].values()):
+                raise ValueError("counts disagree with results")
             return data["command_id"], indexed
         except (KeyError, OSError, ValueError, TypeError) as e:
             raise Unusable(f"cannot compare {path}: {e}. Regenerate both reports with --json.") from None

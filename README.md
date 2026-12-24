@@ -198,6 +198,8 @@ This optional runner returns 1 for assertion failures and 2 for errors, early ex
 
 The mutation script itself exits 2 if anything is inconclusive, 1 for survivors only, and 0 when every mutation was caught.
 
+When two selected mutations produce identical bytes in the same file, the first runs and the duplicate is reported on stderr. Comparisons reject repeated changes and inconsistent counts or outcomes. Regenerate affected reports before comparing.
+
 Use `--json` independently or with `--strict`. Test logs go to stderr. Completed runs write `strict`, `counts` and ordered `results` to stdout. Each result has a name, repository-relative file, outcome and returncode (null for timeout, negative for signal). Setup errors and failed baselines exit 2 without a report.
 
 ### Did the tests get stronger?

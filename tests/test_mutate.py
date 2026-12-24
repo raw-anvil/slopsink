@@ -206,6 +206,8 @@ raise SystemExit(int(value == 'fail'))
         self.assertIn("a.txt / a: caught -> survived", run.stdout)
         data = json.loads((self.root / "after").read_text())
         data["results"][0]["returncode"] = None
+        data["results"][0]["outcome"] = "caught"  # compatibility mode
+        data["counts"].update(caught=2, survived=0)
         self.write("hang", json.dumps(data))
         run = self.run_script(SCRIPT, "--compare", "before", "hang")
         self.assertEqual(run.returncode, 2)
@@ -231,9 +233,31 @@ raise SystemExit(int(value == 'fail'))
         before = json.loads(compat.stdout)
         for row in before["results"]:
             row.update(returncode=0, outcome="survived")
+        before["counts"].update(caught=0, survived=4)
         self.write("start.json", json.dumps(before))
         for result in (strict, compat):
             self.write("end.json", result.stdout)
             report = self.run_script(SCRIPT, "--compare", "start.json", "end.json")
             self.assertEqual(report.returncode, 2, report.stderr)
             self.assertIn("1 newly caught, 0 lost, 3 inconclusive", report.stdout)
+
+    def test_identical_edits_count_once_and_inconsistent_reports_are_rejected(self):
+        self.write("a.txt", "price=10")
+        self.mutations(("first", "a.txt", "10", "20"), ("second", "./a.txt", "price=10", "price=20"))
+        run = self.run_script(SCRIPT, "m.json", "--strict", "--json", "--", PY, "-c",
+                              "assert open('a.txt').read() == 'price=10'")
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertIn("same change", run.stderr)
+        self.write("good", run.stdout)
+        data = json.loads(run.stdout)
+        self.assertEqual(data["counts"]["caught"], 1)
+        row = data["results"][0]
+        for error, patch in (
+            ("duplicate mutation", {"results": [row, dict(row, name="alias")]}),
+            ("counts disagree", {"counts": dict(data["counts"], caught=2)}),
+            ("outcome disagrees", {"results": [dict(row, returncode=0)]}),
+        ):
+            self.write("bad", json.dumps(data | patch))
+            result = self.run_script(SCRIPT, "--compare", "good", "bad")
+            self.assertEqual(result.returncode, 2)
+            self.assertIn(error, result.stderr)
