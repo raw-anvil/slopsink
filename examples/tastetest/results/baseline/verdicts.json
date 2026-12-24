@@ -1,0 +1,155 @@
+{
+ "judge": "sonnet",
+ "criteria": {
+  "opening": "Does the first screen or paragraph give the main point or the thing to do?",
+  "fit": "Is the shape right for this use, with nothing the reader has to skip?",
+  "read": "Does it read top to bottom without getting stuck: no repetition, no unexplained terms?",
+  "correct": "Does it match the request? Are all the facts to check there, and none wrong or invented?",
+  "intact": "Is anything broken: cut off, overlapping, badly formatted, unreadable in dark mode or on a phone?"
+ },
+ "skipped": [],
+ "rows": [
+  {
+   "name": "breaking-1",
+   "case": "breaking",
+   "A": "new",
+   "B": "old",
+   "usd": 0.025700100000000003,
+   "verdict": {
+    "A": {
+     "opening": 5,
+     "fit": 5,
+     "read": 5,
+     "correct": 5,
+     "intact": 5,
+     "problems": [
+      "Leaves out the parser refactor and test runner bump without saying so, which a contributor might want listed"
+     ]
+    },
+    "B": {
+     "opening": 5,
+     "fit": 4,
+     "read": 5,
+     "correct": 5,
+     "intact": 5,
+     "problems": [
+      "The \"Internal\" section (parser split, test runner bump) is something users of the tool would skip"
+     ]
+    },
+    "winner": "tie",
+    "why": "Both are accurate, clear and lead with the upgrade-breaking changes, and they differ only slightly in whether internal changes are listed, a one-point gap."
+   },
+   "winner": "tie"
+  },
+  {
+   "name": "breaking-1",
+   "case": "breaking",
+   "A": "old",
+   "B": "new",
+   "usd": 0.025825999999999998,
+   "verdict": {
+    "A": {
+     "opening": 5,
+     "fit": 4,
+     "read": 5,
+     "correct": 5,
+     "intact": 5,
+     "problems": [
+      "The \"Internal\" section (parser split, test runner bump) is something users of the tool would skip."
+     ]
+    },
+    "B": {
+     "opening": 5,
+     "fit": 5,
+     "read": 5,
+     "correct": 4,
+     "intact": 5,
+     "problems": [
+      "The parser refactor and test runner bump from the change list are left out without saying so, though users are unlikely to need them."
+     ]
+    },
+    "winner": "tie",
+    "why": "Both lead with the breaking changes and state every user-facing fact accurately, and they differ only slightly in whether the internal changes are included."
+   },
+   "winner": "tie"
+  },
+  {
+   "name": "quiet-1",
+   "case": "quiet",
+   "A": "new",
+   "B": "old",
+   "usd": 0.0255793,
+   "verdict": {
+    "A": {
+     "opening": 4,
+     "fit": 4,
+     "read": 5,
+     "correct": 4,
+     "intact": 5,
+     "problems": [
+      "It opens with \"Nothing to do before upgrading\", which puts a non-event ahead of the one actual change.",
+      "That line is an inference from the lack of breaking changes, and a reader could take it to mean the silent-mode alarm needs no opt-in, although the next line says it does.",
+      "The three internal changes are not acknowledged, not even with a brief line about internal maintenance."
+     ]
+    },
+    "B": {
+     "opening": 5,
+     "fit": 5,
+     "read": 5,
+     "correct": 4,
+     "intact": 5,
+     "problems": [
+      "The three internal changes are not acknowledged, not even with a brief line about internal maintenance.",
+      "The \"Fixed\" heading over a single bullet adds little."
+     ]
+    },
+    "winner": "tie",
+    "why": "Both give the same accurate, short user-facing note, and they differ only slightly: A adds an upgrade line that isn't needed, while B adds a heading."
+   },
+   "winner": "tie"
+  },
+  {
+   "name": "quiet-1",
+   "case": "quiet",
+   "A": "old",
+   "B": "new",
+   "usd": 0.0242693,
+   "verdict": {
+    "A": {
+     "opening": 5,
+     "fit": 5,
+     "read": 5,
+     "correct": 5,
+     "intact": 5,
+     "problems": [
+      "Minor: it does not mention that the other changes are internal only, though end users do not need to know that."
+     ]
+    },
+    "B": {
+     "opening": 4,
+     "fit": 4,
+     "read": 4,
+     "correct": 4,
+     "intact": 5,
+     "problems": [
+      "\"Nothing to do before upgrading\" can mislead, because silent-mode ringing depends on the user having allowed it in settings. The request says nothing about upgrade steps.",
+      "The opening line is about upgrading rather than the fix, which is the main news."
+     ]
+    },
+    "winner": "A",
+    "why": "A leads straight to the only user-facing change under a clear heading, while B puts an unrequested upgrade statement ahead of it that could confuse readers about the settings condition."
+   },
+   "winner": "old"
+  }
+ ],
+ "baseline": {
+  "plain": {
+   "usd": 0.0417982,
+   "seconds": 12
+  },
+  "skill": {
+   "usd": 0.07501730000000001,
+   "seconds": 15
+  }
+ }
+}

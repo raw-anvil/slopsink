@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Run two versions of a skill on the same requests and judge the results blind.
 
-  tastetest.py make     --skill DIR --cases CASES.json --out DIR [--ref COMMIT]
+  tastetest.py make     (--skill DIR | --baseline) --cases CASES.json --out DIR [--ref COMMIT]
   tastetest.py judge    OLD_DIR NEW_DIR --cases CASES.json --out VERDICTS.json
-  tastetest.py show     VERDICTS.json
+  tastetest.py show     VERDICTS.json [--review]
   tastetest.py triggers --skill DIR --cases TRIGGERS.json --out DIR [--ref COMMIT] [--rivals DIR]
 
 make and triggers use the skill folder as it is on disk, or as it was at --ref.
@@ -135,14 +135,25 @@ def new_folder(path: str) -> Path:
     return out
 
 
+def without_skill(tools: str) -> str:
+    return ",".join(t for t in re.split(r"[,\s]+", tools) if t and t.lower() != "skill")
+
+
 def make(a: argparse.Namespace) -> int:
     cases, _ = load_cases(a.cases)
     if unknown := set(a.only or []) - set(cases):
         raise CannotStart(f"no such case: {', '.join(sorted(unknown))}")
     chosen = [c for c in cases.values() if not a.only or c["id"] in a.only]
-    skill = Path(a.skill).resolve()
-    with tempfile.TemporaryDirectory() as t:  # fail before spending anything
-        name = put_skill(skill, a.ref, Path(t))
+    skill = Path(a.skill).resolve() if a.skill else None
+    tools = a.tools
+    name = None
+    if skill:
+        with tempfile.TemporaryDirectory() as t:
+            name = put_skill(skill, a.ref, Path(t))
+    else:
+        if a.ref:
+            raise CannotStart("--ref requires --skill")
+        tools = without_skill(tools)
     out = new_folder(a.out)
     print(f"{len(chosen) * a.runs} runs with {a.model}, at most ${a.max_usd:g} each")
 
@@ -151,18 +162,22 @@ def make(a: argparse.Namespace) -> int:
         start = time.time()
         with tempfile.TemporaryDirectory(prefix="tastetest-") as t:
             root = Path(t)
-            (root / ".claude/skills").mkdir(parents=True)
-            put_skill(skill, a.ref, root / ".claude/skills")
-            prompt = f"{case['prompt']}\n\nUse the {name} skill. Save the result as {case['output']} in the current folder. Do not ask questions."
-            events = ask_claude(prompt, root, a, a.tools, a.timeout)
+            prompt = case["prompt"] + "\n\n"
+            if skill:
+                (root / ".claude/skills").mkdir(parents=True)
+                put_skill(skill, a.ref, root / ".claude/skills")
+                prompt += f"Use the {name} skill. "
+            prompt += f"Save the result as {case['output']} in the current folder. Do not ask questions."
+            events = ask_claude(prompt, root, a, tools, a.timeout)
             made = root / case["output"]
             r = result(events)
             info = {
-                "case": case["id"], "fingerprint": fingerprint(case), "ref": a.ref or "on disk",
+                "case": case["id"], "fingerprint": fingerprint(case), "ref": (a.ref or "on disk") if skill else None,
+                "baseline": not skill, "tools": tools,
                 "model": next((e.get("model") for e in events if e.get("subtype") == "init"), None),
                 # A run that broke says nothing about the skill. One that finished without a file does.
                 "finished": bool(r) and not r.get("is_error"), "made": made.is_file(),
-                "used_skill": name in skills_used(events),
+                "used_skill": name in skills_used(events) if skill else bool(skills_used(events)),
                 "seconds": round(time.time() - start), "usd": cost(events),
             }
             dest = out / f"{case['id']}-{n}"
@@ -172,7 +187,7 @@ def make(a: argparse.Namespace) -> int:
         (dest / "info.json").write_text(json.dumps(info, indent=1) + "\n")
         (dest / "log.jsonl").write_text("".join(json.dumps(e) + "\n" for e in events))
         state = "ok" if info["made"] and info["finished"] else "no file" if info["finished"] else "RUN FAILED"
-        print(f"{dest.name}: {state}, {info['seconds']}s, ${info['usd']:.3f}" + ("" if info["used_skill"] else ", skill NOT used"), flush=True)
+        print(f"{dest.name}: {state}, {info['seconds']}s, ${info['usd']:.3f}" + ("" if info["baseline"] or info["used_skill"] else ", skill NOT used"), flush=True)
         return info
 
     with ThreadPoolExecutor(a.jobs) as pool:
@@ -192,9 +207,11 @@ def read_verdict(text: str, criteria: dict[str, str]) -> dict | None:
     try:
         v = json.loads(match.group(0)) if match else None
         for s in "AB":
+            if not isinstance(v[s], dict):
+                return None
             v[s].update({k: int(v[s][k]) for k in criteria})  # judges sometimes write "4"
         fine = v["winner"] in ("A", "B", "tie") and all(1 <= v[s][k] <= 5 for s in "AB" for k in criteria)
-    except (ValueError, KeyError, TypeError):
+    except (ValueError, KeyError, TypeError, OverflowError):
         return None
     return v if fine else None
 
@@ -204,7 +221,7 @@ def judge(a: argparse.Namespace) -> int:
     old, new = Path(a.old).resolve(), Path(a.new).resolve()
     if Path(a.out).exists():
         raise CannotStart(f"{a.out} already exists; choose a new --out")
-    names, skipped = [], []
+    names, skipped, generation = [], [], []
     for name in sorted({d.name for side in (old, new) for d in side.iterdir() if (d / "info.json").is_file()}):
         try:
             pair = [json.loads((side / name / "info.json").read_text()) for side in (old, new)]
@@ -220,8 +237,27 @@ def judge(a: argparse.Namespace) -> int:
             raise CannotStart(f"{name} was not made from this version of {a.cases}")
         elif pair[0]["model"] != pair[1]["model"]:
             raise CannotStart(f"{name}: made with {pair[0]['model']} and {pair[1]['model']}; use one model")
+        elif any(i["made"] != (folder / name / case["output"]).is_file()
+                 for i, folder in zip(pair, (old, new))):
+            skipped.append(f"{name}: output files changed since generation")
+        elif any(i.get("baseline") for i in pair) and (
+            not pair[0].get("baseline") or pair[1].get("baseline")
+        ):
+            raise CannotStart("put the baseline first and the skill second")
+        elif pair[0].get("baseline") and (pair[0]["used_skill"] or not pair[1]["used_skill"]):
+            skipped.append(f"{name}: expected no skill on the left and a skill invocation on the right")
+        elif pair[0].get("baseline") and pair[1].get("tools") is not None and (
+            without_skill(pair[1]["tools"]) != pair[0]["tools"]
+        ):
+            raise CannotStart(f"{name}: use the same tools on both sides apart from Skill")
+        elif pair[0].get("baseline") and not pair[0]["model"]:
+            skipped.append(f"{name}: cannot verify the baseline model")
         else:
             names.append((name, case))
+            generation.append(pair)
+    baseline = any(pair[0].get("baseline") for pair in generation)
+    if baseline and not all(pair[0].get("baseline") for pair in generation):
+        raise CannotStart("the old directory mixes baseline and skill runs")
     if not names:
         raise CannotStart("nothing to compare\n  " + "\n  ".join(skipped))
     print(f"{len(names) * 2} verdicts with {a.model}, at most ${a.max_usd:g} per attempt, two attempts each")
@@ -274,19 +310,73 @@ def judge(a: argparse.Namespace) -> int:
     finally:
         shutil.rmtree(shots, ignore_errors=True)
     data = {"judge": a.model, "criteria": criteria, "skipped": skipped, "rows": rows}
+    if baseline:
+        data["baseline"] = {
+            label: {"usd": sum(pair[index]["usd"] for pair in generation),
+                    "seconds": sum(pair[index]["seconds"] for pair in generation)}
+            for index, label in enumerate(("plain", "skill"))
+        }
     Path(a.out).write_text(json.dumps(data, indent=1, ensure_ascii=False) + "\n")
     print()
     return show(a)
+
+
+def summarize_pairs(rows: list[dict], review: bool) -> None:
+    pairs: dict[str, list[dict]] = {}
+    for row in rows:
+        pairs.setdefault(row["name"], []).append(row)
+    counts = dict.fromkeys(("old", "tie", "new", "split", "incomplete"), 0)
+    details = []
+    for name, pair in pairs.items():
+        valid = [r for r in pair if r["verdict"]]
+        if len(valid) != 2 or {r["A"] for r in valid} != {"old", "new"}:
+            outcome = "incomplete"
+        elif valid[0]["winner"] != valid[1]["winner"]:
+            outcome = "split"
+        else:
+            outcome = valid[0]["winner"]
+        counts[outcome] += 1
+        if not review:
+            continue
+        problems = []
+        lower = False
+        for r in valid:
+            v = r["verdict"]
+            new, old = (v["A"], v["B"]) if r["A"] == "new" else (v["B"], v["A"])
+            lower |= new.get("correct", 0) < old.get("correct", 0)
+            issues = new.get("problems")
+            if isinstance(issues, list):
+                problems.extend(item.strip() for item in issues if isinstance(item, str) and item.strip())
+        if outcome in ("new", "tie") and not lower:
+            continue
+        label = outcome + (", lower correct score" if lower else "")
+        details.append(f"\n{name} ({label})")
+        for r in valid:
+            why = r["verdict"].get("why") or "No explanation"
+            details.append(f"  A={r['A']}, B={r['B']} ({r['winner']}): {why}")
+        for issue in dict.fromkeys(problems):
+            details.append(f"  - New: {issue}")
+
+    complete = len(pairs) - counts["incomplete"]
+    print(f"\nSame verdict after swapping sides: {complete - counts['split']} of {complete} pairs.")
+    print("Pairs: " + ", ".join(f"{n} {label}" for label, n in counts.items()))
+    if review:
+        print("\n".join(details) if details else "No pairs flagged for review.")
 
 
 def show(a: argparse.Namespace) -> int:
     data = json.loads(Path(a.out).read_text())
     keys = list(data["criteria"])
     rows = [r for r in data["rows"] if r["verdict"]]
+    if "baseline" in data:
+        plain, skill = data["baseline"]["plain"], data["baseline"]["skill"]
+        print("Old = no skill, new = with skill. Generation totals for compared pairs:")
+        print(f"${plain['usd']:.3f} -> ${skill['usd']:.3f}, {plain['seconds']}s -> {skill['seconds']}s summed across runs.")
     for line in data["skipped"]:
         print(f"skipped {line}")
     print(f"{len(rows)} of {len(data['rows'])} verdicts, ${sum(r['usd'] for r in data['rows']):.2f}. Cells are mean old -> new, out of 5.\n")
     if not rows:
+        summarize_pairs(data["rows"], getattr(a, "review", False))
         return 1
 
     def mean(rs: list[dict], side: str, key: str) -> float:
@@ -298,11 +388,10 @@ def show(a: argparse.Namespace) -> int:
         cells = [f"{mean(rs, 'old', k):.1f} -> {mean(rs, 'new', k):.1f}" for k in keys]
         wins = " : ".join(str(sum(r["winner"] == w for r in rs)) for w in ("old", "tie", "new"))
         print(f"| {case or '**all**'} | " + " | ".join(cells) + f" | {wins} |")
-    pairs: dict[str, list[str]] = {}
-    for r in rows:
-        pairs.setdefault(r["name"], []).append(r["winner"])
-    both = [w for w in pairs.values() if len(w) == 2]
-    print(f"\nSame verdict after swapping sides: {sum(w[0] == w[1] for w in both)} of {len(both)} pairs.")
+    summarize_pairs(data["rows"], getattr(a, "review", False))
+    if "baseline" in data:
+        deltas = [f"{k} {mean(rows, 'new', k) - mean(rows, 'old', k):+.2f}" for k in keys]
+        print("With skill minus no skill (points): " + ", ".join(deltas))
     if "correct" in keys and mean(rows, "new", "correct") < mean(rows, "old", "correct"):
         print("\"correct\" went down. Read those results before calling the new version better.")
     return 0 if len(rows) == len(data["rows"]) and not data["skipped"] else 1
@@ -363,7 +452,12 @@ def main() -> int:
             s.add_argument("old")
             s.add_argument("new")
             continue
-        s.add_argument("--skill", required=True)
+        if name == "make":
+            source = s.add_mutually_exclusive_group(required=True)
+            source.add_argument("--skill")
+            source.add_argument("--baseline", action="store_true", help="run without a skill or the Skill tool")
+        else:
+            s.add_argument("--skill", required=True)
         s.add_argument("--ref", help="git commit, tag or branch; default is the folder as it is on disk")
         s.add_argument("--runs", type=int, default=2, help="runs of each case")
         if name == "make":
@@ -373,8 +467,11 @@ def main() -> int:
             s.add_argument("--rivals", help="folder of other skills to compete with")
     s = sub.add_parser("show")
     s.set_defaults(run=show)
+    s.add_argument("--review", action="store_true", help="explain losses, splits, incomplete pairs and correctness drops")
     s.add_argument("out", metavar="VERDICTS.json")
     a = p.parse_args()
+    if getattr(a, "runs", 1) < 1 or getattr(a, "jobs", 1) < 1:
+        raise CannotStart("--runs and --jobs must be positive")
     if a.command != "show" and not shutil.which("claude"):
         raise CannotStart("the claude command is not on PATH")
     return a.run(a)
