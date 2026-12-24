@@ -82,7 +82,7 @@ def execute(args: argparse.Namespace, path: Path) -> int:
         else:
             row.update(state="passed", snapshot=before)
         save(path, rows)
-        print(f"{args.index}. {row['label']} — {row['state']}")
+        print(f"{args.index}. {row['label']} — {row['state']}", file=sys.stderr)
         return int(row["state"] != "passed")
 
     current = snapshot() if args.action == "status" else None
