@@ -123,7 +123,7 @@ python3 skills/tastetest/scripts/tastetest.py plan --cases examples/tastetest/ca
 
 For two cases this gives eight calls without retries and up to twelve with judge retries, a configured maximum of $3. Use the same `--runs` and optional `--only` on both generation commands and the same `--max-usd` on all three paid commands. The plan assumes fresh outputs and excludes trigger tests.
 
-One comparison is cases × runs × 2 documents, plus as many verdicts. The table above cost **$0.79**: $0.46 to write and $0.33 to judge. Longer documents, HTML screenshots and larger models cost more. Every `claude` run has a cap, $1 unless you change `--max-usd`.
+One comparison is cases × runs × 2 documents, plus as many verdicts. The table above cost **$0.79**: $0.46 to write and $0.33 to judge. Longer documents, HTML screenshots and larger models cost more. The default per-call cap is $1. If you omit `--max-usd` on `judge`, it uses the lowest of $1, the paired generation caps and the previous report’s cap on retry. Older files without a saved cap count as $1. An explicit cap overrides this default. The offline plan does not enforce a total budget.
 
 ### What it can't do
 

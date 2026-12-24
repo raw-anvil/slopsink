@@ -69,6 +69,25 @@ class Tastetest(InTempRepo):
         self.assertIn("2 unpriced", run.stdout)
         self.assertIn("2 unpriced", self.run_tool("show-triggers", "tr/triggers.json").stdout)
 
+    def test_judge_budget_inherits_lower_caps_unless_explicit(self):
+        self.make("old", "BAD", "--max-usd", "0.25")
+        self.make("new", "GOOD", "--max-usd", "2")
+        args = ["judge", self.temp / "old", self.temp / "new", "--cases", "cases.json"]
+        for out, flags, expected, env in (
+            ("first.json", [], "0.25", {}),
+            ("partial.json", ["--max-usd", "0.1"], "0.1", {"FAKE_JUDGE": "miss_good_first"}),
+            ("retry.json", ["--retry", "partial.json"], "0.1", {}),
+            ("explicit.json", ["--max-usd", "0.5"], "0.5", {}),
+        ):
+            start = len(self.calls())
+            run = self.run_tool(*args, "--out", out, *flags, **env)
+            self.assertEqual(run.returncode, 1 if env else 0, run.stderr)
+            calls = self.calls()[start:]
+            self.assertTrue(calls, run.stderr)
+            for call in calls:
+                argv = call["args"]
+                self.assertEqual(argv[argv.index("--max-budget-usd") + 1], expected)
+
     def test_plan_includes_retry_budget_offline(self):
         run = self.run_script(SCRIPT, "plan", "--cases", "cases.json", "--runs", "3",
                               "--only", "two", "--max-usd", "0.25", env={"PATH": ""})
