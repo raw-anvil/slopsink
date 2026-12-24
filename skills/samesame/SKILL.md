@@ -23,6 +23,8 @@ The scripts need Python 3.10+, git, and macOS or Linux. Run them from the projec
 
    Include interactions between rules. Check zero, both sides of each threshold and a value well beyond it when valid. Try switching a flag at a boundary, reordering adjustments, or applying a limit too early. Reserve a few independent plausible bugs to check after editing the tests. Record any survivors separately, even if the initial list is all green.
 
+   For simple Python integer thresholds, generate independent probes without executing the source. For example, `python3 "${CLAUDE_SKILL_DIR}/scripts/probes.py" billing.py 'n >= 40' --at 0 39 40 41 100` prints a second mutation list. Each entry reverses the comparison at just one selected value. Use valid values at the comparison, after any transformations. Save the list outside the project, review it and run it separately with the same test command. Check whether later rules like caps hide the effect before diagnosing a survivor.
+
    `find` must occur exactly once in the file. Keep the list outside the commit unless the user wants it.
 3. Run it with the project's own test command, narrowed to those tests:
 
