@@ -76,6 +76,16 @@ python3 skills/tastetest/scripts/tastetest.py show examples/tastetest/results/ve
 
 The table counts individual verdicts from complete pairs only. Costs include incomplete pairs. The pair summary counts each comparison once. In this example the old version won both orders once, the new version won both once, one pair tied twice and three split. A missing verdict makes a pair incomplete. `--review` shows the reasons for losses, splits, incomplete pairs and any drop in `correct`, with the A/B labels decoded for each verdict. These flags are for review and do not change the exit status.
 
+### Did the skill fire when it should?
+
+After changing a description, test both requests that need the skill and nearby requests that should leave it alone. Replay the saved [trigger trial](examples/tastetest/results/triggers.json) for free:
+
+```sh
+python3 skills/tastetest/scripts/tastetest.py show-triggers examples/tastetest/results/triggers.json
+```
+
+Each query gets one majority vote. Equal votes are split, and missing attempts make a query incomplete. Neither counts as right. The report also counts misses and unexpected activations across valid runs, so a majority cannot hide occasional mistakes. Exit 1 indicates incomplete runs. A completed trial with poor accuracy still exits 0.
+
 ### What it costs
 
 One comparison is cases × runs × 2 documents, plus as many verdicts. The table above cost **$0.79**: $0.46 to write and $0.33 to judge. Longer documents, HTML screenshots and larger models cost more. Every `claude` run has a cap, $1 unless you change `--max-usd`.

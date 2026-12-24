@@ -4,10 +4,11 @@
   tastetest.py make     (--skill DIR | --baseline) --cases CASES.json --out DIR [--ref COMMIT]
   tastetest.py judge    OLD_DIR NEW_DIR --cases CASES.json --out VERDICTS.json
   tastetest.py show     VERDICTS.json [--review]
+  tastetest.py show-triggers TRIGGERS.json
   tastetest.py triggers --skill DIR --cases TRIGGERS.json --out DIR [--ref COMMIT] [--rivals DIR]
 
 make and triggers use the skill folder as it is on disk, or as it was at --ref.
-Every command except show calls the `claude` CLI and costs money.
+Only make, judge and triggers call the `claude` CLI and cost money.
 Exit codes: 0 done, 1 finished but some runs failed, 2 could not start.
 """
 from __future__ import annotations
@@ -410,12 +411,63 @@ def show(a: argparse.Namespace) -> int:
     return 0 if len(rows) == len(data["rows"]) and not data["skipped"] else 1
 
 
-def triggers(a: argparse.Namespace) -> int:
+def trigger_cases(path: str) -> list[dict]:
     try:
-        cases = json.loads(Path(a.cases).read_text())
-        [(c["query"], c["should_trigger"]) for c in cases]
+        cases = json.loads(Path(path).read_text())
+        if not isinstance(cases, list) or not cases:
+            raise ValueError("expected a non-empty list")
+        for case in cases:
+            if not isinstance(case["query"], str) or not case["query"].strip() or type(case["should_trigger"]) is not bool:
+                raise ValueError("expected query text and a boolean should_trigger")
+        return cases
     except (OSError, ValueError, KeyError, TypeError) as e:
-        raise CannotStart(f"cannot use {a.cases}: {e!r}") from None
+        raise CannotStart(f"cannot use {path}: {e!r}") from None
+
+
+def trigger_status(fired: int, runs: int, expected: bool, attempts: int) -> str:
+    if not all(type(n) is int for n in (fired, runs, attempts)) or not 0 <= fired <= runs <= attempts:
+        raise CannotStart("expected 0 <= fired <= runs <= attempts")
+    if not runs or runs < attempts:
+        return "incomplete"
+    if fired * 2 == runs:
+        return "split"
+    if (fired * 2 > runs) == expected:
+        return "ok"
+    return "miss" if expected else "false positive"
+
+
+def show_triggers(a: argparse.Namespace) -> int:
+    rows = trigger_cases(a.out)
+    totals = dict.fromkeys(("ok", "miss", "false positive", "split", "incomplete"), 0)
+    missed = unexpected = positives = negatives = 0
+    for row in rows:
+        fired, runs, expected = row.get("fired"), row.get("runs"), row["should_trigger"]
+        attempts = row.get("attempts", runs)
+        status = trigger_status(fired, runs, expected, attempts)
+        totals[status] += 1
+        if expected:
+            positives += runs
+            missed += runs - fired
+        else:
+            negatives += runs
+            unexpected += fired
+        failures = f"{attempts - runs} failed" if "attempts" in row else "failures unknown"
+        print(f"{status}  fired {fired}/{runs} valid runs, {failures}, "
+              f"should {'' if expected else 'not '}fire: {row['query'][:70]!r}")
+    print(f"{totals['ok']} of {len(rows)} right, {totals['split']} split, {totals['incomplete']} incomplete.")
+    if positives:
+        print(f"Valid runs: {missed}/{positives} missed.")
+    if negatives:
+        print(f"Valid runs: {unexpected}/{negatives} unexpected activations.")
+    if all(type(r.get("usd")) in (int, float) for r in rows):
+        print(f"Reported cost: ${sum(r['usd'] for r in rows):.2f}")
+    if any("attempts" not in r for r in rows):
+        print("Legacy report: failed attempt counts unknown. Using recorded runs only.")
+    return int(bool(totals["incomplete"]))
+
+
+def triggers(a: argparse.Namespace) -> int:
+    cases = trigger_cases(a.cases)
     skill = Path(a.skill).resolve()
     with tempfile.TemporaryDirectory(prefix="tastetest-") as t:
         root = Path(t)
@@ -441,12 +493,13 @@ def triggers(a: argparse.Namespace) -> int:
     rows = []
     for i, c in enumerate(cases):
         fired = [f for j, f, _ in done if j == i and f is not None]
-        right = bool(fired) and (sum(fired) * 2 > len(fired)) == c["should_trigger"]
-        rows.append({**c, "fired": sum(fired), "runs": len(fired), "right": right})
-        print(f"{'ok ' if right else 'BAD'} fired {sum(fired)}/{len(fired)}, should {'' if c['should_trigger'] else 'not '}fire: {c['query'][:70]!r}")
-    (out / "triggers.json").write_text(json.dumps(rows, indent=1, ensure_ascii=False) + "\n")
-    print(f"{sum(r['right'] for r in rows)} of {len(rows)} right, ${sum(d[2] for d in done):.2f}")
-    return 0 if all(r["runs"] == a.runs for r in rows) else 1
+        status = trigger_status(sum(fired), len(fired), c["should_trigger"], a.runs)
+        right = None if status in ("split", "incomplete") else status == "ok"
+        rows.append({**c, "fired": sum(fired), "runs": len(fired), "attempts": a.runs,
+                     "right": right, "status": status, "usd": sum(cost for j, _, cost in done if j == i)})
+    path = out / "triggers.json"
+    path.write_text(json.dumps(rows, indent=1, ensure_ascii=False) + "\n")
+    return show_triggers(argparse.Namespace(out=str(path)))
 
 
 def main() -> int:
@@ -478,6 +531,9 @@ def main() -> int:
             s.add_argument("--tools", default="Skill,Read,Write,Edit,Glob,Grep", help="tools the skill may use without asking; add Bash only for skills you trust")
         else:
             s.add_argument("--rivals", help="folder of other skills to compete with")
+    s = sub.add_parser("show-triggers")
+    s.set_defaults(run=show_triggers)
+    s.add_argument("out", metavar="TRIGGERS.json")
     s = sub.add_parser("show")
     s.set_defaults(run=show)
     s.add_argument("--review", action="store_true", help="explain losses, splits, incomplete pairs and correctness drops")
@@ -485,7 +541,7 @@ def main() -> int:
     a = p.parse_args()
     if getattr(a, "runs", 1) < 1 or getattr(a, "jobs", 1) < 1:
         raise CannotStart("--runs and --jobs must be positive")
-    if a.command != "show" and not shutil.which("claude"):
+    if a.command not in ("show", "show-triggers") and not shutil.which("claude"):
         raise CannotStart("the claude command is not on PATH")
     return a.run(a)
 
