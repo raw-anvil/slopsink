@@ -30,7 +30,7 @@ Show the user the exact change and where it goes. Wait for a yes before editing 
 
 ## 3. Add a guard
 
-Run from the project folder. `install` copies one script into `.claude/neveragain/` and adds a `PreToolUse` hook to `.claude/settings.json`, which teammates get too. Use `install --local` to keep the hook to this machine.
+Run from the project folder. `install` copies one script into `.claude/neveragain/` and adds a `PreToolUse` hook to `.claude/settings.json`, which teammates get too. Use `install --local` for local registration. The script and guards file are shared paths in either mode. Check what Git will include before committing. Review an existing installed script before reinstalling because install refreshes that copy.
 
 ```sh
 G="${CLAUDE_SKILL_DIR}/scripts/guard.py"
@@ -56,17 +56,18 @@ Add an entry to `.claude/neveragain/guards.json`:
 Then test it, both ways:
 
 ```sh
+python3 "$G" status
 python3 "$G" check
 python3 "$G" history
 ```
 
-`check` must pass. `history` reads this project's local transcripts and shows the latest ten matches per guard and category. Use `history --all` when truncated. Review examples allowed by one guard but stopped by another. Full-file Write matches are uncertain because the previous content is unknown. Report them separately. If it holds calls that were fine, narrow the pattern and add them to `allows`. If the original mistake is missing, find out why.
+Run `status` from the plugin copy. It inspects registrations and script drift without executing the installed copy. It cannot prove a live session loaded the hook. A passing `check` only validates the examples, even if the hook is absent. `check` must pass. `history` reads this project's local transcripts and shows the latest ten matches per guard and category. Use `history --all` when truncated. Review examples allowed by one guard but stopped by another. Full-file Write matches are uncertain because the previous content is unknown. Report them separately. If it holds calls that were fine, narrow the pattern and add them to `allows`. If the original mistake is missing, find out why.
 
 The hook starts working in a new session.
 
 ## 4. Report
 
-Say what was added and where, the `check` result, how many past calls it would have stopped and how many of those were fine, and how to undo it: delete the entry, or `guard.py remove` for the whole hook.
+Say what was added and where, the `check` result, how many past calls it would have stopped and how many of those were fine, and how to undo it: delete the entry, `guard.py remove --local` for the local registration, or `guard.py remove` for both registrations.
 
 ## Limits
 

@@ -142,3 +142,38 @@ class Guard(InTempRepo):
         self.assertIn("latest 10", first.stdout)
         full = self.run_script(SCRIPT, "history", "--all", env=env)
         self.assertEqual(full.stdout.count(str(path)), 12)
+
+    def test_check_can_pass_without_a_hook_but_status_notices(self):
+        self.guards(*EXAMPLE)
+        self.assertEqual(self.run_script(SCRIPT, "check").returncode, 0)
+        run = self.run_script(SCRIPT, "status")
+        self.assertEqual(run.returncode, 1)
+        self.assertIn("0 registrations", run.stdout)
+        self.assertIn("guard.py is missing", run.stdout)
+
+    def test_status_does_not_execute_or_overwrite_an_edited_script(self):
+        self.install()
+        self.assertEqual(self.run_script(SCRIPT, "status").returncode, 0)
+        content = "open('marker', 'w').close()"
+        script = self.write(".claude/neveragain/guard.py", content)
+        run = self.run_script(SCRIPT, "status")
+        self.assertEqual(run.returncode, 1)
+        self.assertIn("differs", run.stdout)
+        self.assertFalse((self.root / "marker").exists())
+        self.assertEqual(script.read_text(), content)
+
+    def test_local_removal_preserves_shared_hook(self):
+        self.install()
+        before = self.settings()
+        self.run_script(SCRIPT, "install", "--local")
+        self.assertIn("2 registrations", self.run_script(SCRIPT, "status").stdout)
+        self.assertEqual(self.run_script(SCRIPT, "remove", "--local").returncode, 0)
+        self.assertEqual(self.settings(), before)
+        self.assertEqual(self.run_script(SCRIPT, "status").returncode, 0)
+
+    def test_bad_local_settings_do_not_partially_remove_shared_hook(self):
+        self.install()
+        before = self.settings()
+        self.write(".claude/settings.local.json", '{"hooks":{"PreToolUse":false}}')
+        self.assertEqual(self.run_script(SCRIPT, "remove").returncode, 2)
+        self.assertEqual(self.settings(), before)
