@@ -11,7 +11,7 @@
 Run it from the project folder. Guards live in .claude/neveragain/guards.json, a list of
   {"name", "on": "command" or "write", "match": REGEX, "path": REGEX (write only, optional),
    "say": what to do instead, "seen": [where it happened], "blocks": [...], "allows": [...]}
-Examples are commands, or {"path", "text"} for "write".
+Examples are commands, or {"path", "text", optional "before"} for "write".
 
 Exit codes: 0 fine, 1 a guard is wrong, 2 could not run.
 This catches slips. It is not a security boundary: there are many ways to spell a command.
@@ -84,12 +84,26 @@ def check() -> int:
     for g in guards:
         problems, overlaps = [], []
         for kind, want in (("blocks", True), ("allows", False)):
-            examples = g.get(kind) or []
+            examples = g.get(kind, [])
+            if not isinstance(examples, list):
+                problems.append(f'"{kind}" must be an array of examples')
+                continue
             if not examples:
                 problems.append(f"\"{kind}\" is empty: add a real example")
-            for x in examples:
-                call = {"command": x} if g["on"] == "command" else {"file_path": x["path"], "new_string": x["text"]}
-                tool = "Bash" if g["on"] == "command" else "Edit"
+            for index, x in enumerate(examples):
+                if g["on"] == "command":
+                    if not isinstance(x, str) or not x.strip():
+                        problems.append(f"{kind}[{index}] needs a command string")
+                        continue
+                    tool, call = "Bash", {"command": x}
+                else:
+                    if (not isinstance(x, dict) or not isinstance(x.get("path"), str)
+                            or not x["path"].strip() or not isinstance(x.get("text"), str)
+                            or not isinstance(x.get("before", ""), str)):
+                        problems.append(f"{kind}[{index}] needs path and text strings, optionally before")
+                        continue
+                    tool, call = "Edit", {"file_path": x["path"], "old_string": x.get("before", ""),
+                                          "new_string": x["text"]}
                 if stops(g, tool, call) != want:
                     problems.append(f"should {'block' if want else 'allow'}: {json.dumps(x)}")
                 elif not want:
@@ -97,7 +111,8 @@ def check() -> int:
                         if other is not g and stops(other, tool, call):
                             overlaps.append(f"allowed here but blocked by {other['name']}: {json.dumps(x)}")
         wrong += bool(problems)
-        seen = len(g.get("seen") or [])
+        history_items = g.get("seen", [])
+        seen = len(history_items) if isinstance(history_items, list) else 0
         print(f"{'WRONG' if problems else 'ok   '} {g['name']} (seen {seen} time{'s' * (seen != 1)})")
         for note in overlaps:
             print(f"        review: {note}")

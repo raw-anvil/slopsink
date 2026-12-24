@@ -53,6 +53,8 @@ Add an entry to `.claude/neveragain/guards.json`. This small example covers a fl
 - `say`: what to do instead. The agent reads this when it is stopped.
 - `blocks`: the real calls from step 1. `allows`: the closest legitimate calls you can think of, including ones that only mention the pattern.
 
+Both example lists must be JSON arrays. For a write guard, use `{"path":"cart.test.ts","before":"it.only('a')","text":"it.only('a'); it('b')"}` in `allows` to verify an edit beside an existing match. Omit `before` for an insertion. Guards compare match counts, so replacing one match with another can go unnoticed.
+
 Then test it, both ways:
 
 ```sh
