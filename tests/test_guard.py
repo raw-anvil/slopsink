@@ -112,3 +112,33 @@ class Guard(InTempRepo):
         self.assertIn("2 past commands", run.stdout, run.stderr)
         self.assertIn("commit hooks skipped: would have stopped 1", run.stdout)
         self.assertIn("focused test left in: would have stopped 0", run.stdout)
+
+    def test_overlapping_allow_is_advisory(self):
+        self.guards(dict(name="first", on="command", match="alpha", say="avoid alpha",
+                         blocks=["alpha"], allows=["beta"]),
+                    dict(name="second", on="command", match="beta", say="avoid beta",
+                         blocks=["beta"], allows=["gamma"]))
+        run = self.run_script(SCRIPT, "check")
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertIn("allowed here but blocked by second", run.stdout)
+
+    def test_write_history_is_independent_of_current_files(self):
+        self.guards(dict(name="marker", on="write", match="TODO", say="fix"))
+        config = self.root.parent / "config"
+        folder = config / "projects" / re.sub(r"[^A-Za-z0-9]", "-", str(self.root))
+        folder.mkdir(parents=True)
+        path = self.write("current", "TODO")
+        calls = [dict(type="tool_use", name="Write", id=str(i),
+                      input={"file_path": str(path), "content": "TODO"}) for i in range(11)]
+        calls.append(dict(type="tool_use", name="Edit", id="edit",
+                          input={"file_path": str(path), "new_string": "TODO"}))
+        (folder / "a.jsonl").write_text(json.dumps(dict(type="assistant", message={"content": calls})))
+        env = {"CLAUDE_CONFIG_DIR": str(config)}
+        first = self.run_script(SCRIPT, "history", env=env)
+        path.unlink()
+        self.assertEqual(first.stdout, self.run_script(SCRIPT, "history", env=env).stdout)
+        self.assertIn("would have stopped 1", first.stdout)
+        self.assertIn("11 possible Write matches", first.stdout)
+        self.assertIn("latest 10", first.stdout)
+        full = self.run_script(SCRIPT, "history", "--all", env=env)
+        self.assertEqual(full.stdout.count(str(path)), 12)

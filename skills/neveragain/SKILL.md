@@ -60,7 +60,7 @@ python3 "$G" check
 python3 "$G" history
 ```
 
-`check` must pass. `history` reads this project's local transcripts and lists every past call the guard would have stopped. Read the list. If it holds calls that were fine, narrow the pattern and add them to `allows`. If the original mistake is missing, find out why.
+`check` must pass. `history` reads this project's local transcripts and shows the latest ten matches per guard and category. Use `history --all` when truncated. Review examples allowed by one guard but stopped by another. Full-file Write matches are uncertain because the previous content is unknown. Report them separately. If it holds calls that were fine, narrow the pattern and add them to `allows`. If the original mistake is missing, find out why.
 
 The hook starts working in a new session.
 

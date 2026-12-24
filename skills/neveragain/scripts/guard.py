@@ -2,7 +2,7 @@
 """Stop a mistake that already happened, using a Claude Code hook in the project.
 
   guard.py check           run every guard against its own examples
-  guard.py history         list past tool calls in this project that the guards would have stopped
+  guard.py history [--all] show the latest 10 matches per guard or all matches
   guard.py install [--local]   copy this file into the project and add the hook to its settings
   guard.py remove          take the hook out of the settings again (guards.json stays)
   guard.py hook            what the hook runs: reads one tool call on stdin
@@ -47,7 +47,7 @@ def load(folder: Path) -> list[dict]:
     return guards
 
 
-def stops(guard: dict, tool: str, call: dict, cwd: str = ".") -> bool:
+def stops(guard: dict, tool: str, call: dict, cwd: str | None = ".") -> bool:
     """Would this guard stop this tool call?"""
     if guard["on"] == "command":
         return tool not in ("Edit", "Write") and bool(re.search(guard["match"], call.get("command") or ""))
@@ -60,7 +60,7 @@ def stops(guard: dict, tool: str, call: dict, cwd: str = ".") -> bool:
         before, after = call.get("old_string") or "", call.get("new_string") or ""
     else:
         try:
-            before = Path(cwd, path).read_text(errors="replace")
+            before = Path(cwd, path).read_text(errors="replace") if cwd is not None else ""
         except OSError:
             before = ""
         after = call.get("content") or ""
@@ -81,25 +81,32 @@ def hook() -> int:
 def check() -> int:
     guards, wrong = load(Path()), 0
     for g in guards:
-        problems = []
+        problems, overlaps = [], []
         for kind, want in (("blocks", True), ("allows", False)):
             examples = g.get(kind) or []
             if not examples:
                 problems.append(f"\"{kind}\" is empty: add a real example")
             for x in examples:
                 call = {"command": x} if g["on"] == "command" else {"file_path": x["path"], "new_string": x["text"]}
-                if stops(g, "Bash" if g["on"] == "command" else "Edit", call) != want:
+                tool = "Bash" if g["on"] == "command" else "Edit"
+                if stops(g, tool, call) != want:
                     problems.append(f"should {'block' if want else 'allow'}: {json.dumps(x)}")
+                elif not want:
+                    for other in guards:
+                        if other is not g and stops(other, tool, call):
+                            overlaps.append(f"allowed here but blocked by {other['name']}: {json.dumps(x)}")
         wrong += bool(problems)
         seen = len(g.get("seen") or [])
         print(f"{'WRONG' if problems else 'ok   '} {g['name']} (seen {seen} time{'s' * (seen != 1)})")
+        for note in overlaps:
+            print(f"        review: {note}")
         for p in problems:
             print(f"        {p}")
     print(f"{len(guards) - wrong} of {len(guards)} guards behave as described.")
     return 1 if wrong else 0
 
 
-def history() -> int:
+def history(show_all: bool = False) -> int:
     guards = load(Path())
     config = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
     # Where Claude Code keeps transcripts. This is not a documented interface and may move.
@@ -120,11 +127,22 @@ def history() -> int:
     relevant = [c for c in calls.values() if c[1] in MATCHER.split("|")]
     print(f"{len(relevant)} past commands and edits in this project.")
     for g in guards:
-        hits = sorted(((when, call) for when, tool, call in relevant if stops(g, tool, call, os.devnull)), key=lambda h: h[0])
+        # Full writes have no previous content in the transcript. Never consult
+        # the current file to guess what it contained at the time of the call.
+        hits, possible = [], []
+        for when, tool, call in relevant:
+            if stops(g, tool, call, cwd=None):
+                (possible if tool == "Write" else hits).append((when, call))
         print(f"\n{g['name']}: would have stopped {len(hits)}")
-        for when, call in hits[-10:]:
-            text = call.get("command") or call.get("file_path") or ""
-            print(f"  {when}  {' '.join(text.split())[:140]}")
+        for group in (hits, possible):
+            if group is possible and possible:
+                print(f"  {len(possible)} possible Write matches (previous content unknown)")
+            if not show_all and len(group) > 10:
+                print(f"  Showing latest 10 of {len(group)}. Use history --all for the rest.")
+            ordered = sorted(group, key=lambda h: h[0])
+            for when, call in ordered if show_all else ordered[-10:]:
+                text = call.get("command") or call.get("file_path") or ""
+                print(f"  {when}  {' '.join(text.split())[:140]}")
     return 0
 
 
@@ -193,6 +211,8 @@ def remove() -> int:
 def main(argv: list[str]) -> int:
     if argv == ["install"] or argv == ["install", "--local"]:
         return install("--local" in argv)
+    if argv == ["history", "--all"]:
+        return history(show_all=True)
     commands = {"hook": hook, "check": check, "history": history, "remove": remove}
     if len(argv) == 1 and argv[0] in commands:
         return commands[argv[0]]()

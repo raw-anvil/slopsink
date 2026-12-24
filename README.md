@@ -127,6 +127,16 @@ With `--strict`, a timeout or a test process killed directly by a signal is inco
 
 Use `--json` independently or with `--strict`. Test logs go to stderr. Completed runs write `strict`, `counts` and ordered `results` to stdout. Each result has a name, repository-relative file, outcome and returncode (null for timeout, negative for signal). Setup errors and failed baselines exit 2 without a report.
 
+### Did the tests get stronger?
+
+Save the JSON report before changing the tests. Run the same command and mutations after the edit, then compare offline:
+
+```sh
+python3 ../../skills/samesame/scripts/mutate.py --compare before.json after.json
+```
+
+A new detection can hide a lost one in the total. The comparison names both. It checks the command arguments, mutation names, file paths and original and mutated bytes. Keep the environment and test selection consistent yourself. Exit 0 means no lost detections, even if some mutations survived both runs. Exit 1 means a detection was lost. Exit 2 means reports cannot be compared or a process timed out or died by signal, even in compatibility mode. Older reports need regenerating.
+
 ### Was the move only a move?
 
 For Python, `check_move.py` compares the code with the commit before the move. It fails if
@@ -158,8 +168,8 @@ A guard is an entry in your project's `.claude/neveragain/guards.json`, run by a
  "allows": [{"path": "/app/cart.test.ts", "text": "it('adds', () => {})"}]}
 ```
 
-- `guard.py check` fails unless the guard stops every call in `blocks` and lets through every call in `allows`.
-- `guard.py history` lists the past calls in this project that it would have stopped, from the transcripts on your machine. Fine calls in that list mean the pattern is too wide.
+- `guard.py check` fails unless the guard stops every call in `blocks` and lets through every call in `allows`. If a different guard stops an allowed example, it prints a review note without failing.
+- `guard.py history` shows the latest ten matches per guard and category from local transcripts. Use `history --all` for the full list. Full-file writes are possible matches only, since the previous content is unknown.
 - `guard.py remove` takes the hook out again. Your other settings stay.
 
 ### What happened when we tried it
