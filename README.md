@@ -269,6 +269,8 @@ python3 "$N" status handoff
 
 The runner compares working file contents before and after the command and at review time. An edit makes prior results stale, even for a same-size change. Staging or committing identical contents keeps them current. Status exits 1 for gaps and 2 for setup errors. Nothing blocks a commit.
 
+An interrupted run stays unfinished. The foreground check inherits a per-task lock so another run cannot replace that result while the checker holds it. Wait for the checker to exit before retrying. Other tasks remain available.
+
 Labels, program names, results and digests stay under the local Git directory in `notdone/`. Use a new name for a different task. Checks run with your permissions. Review the output for skipped tests and missing assertions. A green status cannot prove the requirements were fully covered. The scan reads tracked and non-ignored untracked files and can be slow on large projects. It excludes service state and ignored files. See [limits and reporting](skills/notdone/SKILL.md).
 
 ## Maybe next

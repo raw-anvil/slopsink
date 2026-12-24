@@ -1,6 +1,8 @@
+import subprocess
 import sys
+import time
 
-from helpers import InTempRepo
+from helpers import ENV, REPO, InTempRepo
 
 SCRIPT = "skills/notdone/scripts/evidence.py"
 
@@ -73,3 +75,39 @@ class Evidence(InTempRepo):
         self.assertEqual(self.check("init", "../other", "bad").returncode, 2)
         self.assertEqual(self.check("run", "price", "0", "--", "touch", "marker").returncode, 2)
         self.assertFalse((self.root / "marker").exists())
+
+    def test_interrupted_wrapper_does_not_unlock_a_live_check(self):
+        self.check("init", "other", "independent")
+        child = """from pathlib import Path
+import time
+Path('.git/ready').touch()
+for _ in range(500):
+    if Path('.git/release').exists():
+        break
+    time.sleep(.02)
+"""
+        wrapper = subprocess.Popen([sys.executable, REPO / SCRIPT, "run", "price", "1",
+                                    "--", sys.executable, "-c", child], cwd=self.root, env=ENV,
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        try:
+            for _ in range(250):
+                if (self.root / ".git/ready").exists():
+                    break
+                time.sleep(.02)
+            self.assertTrue((self.root / ".git/ready").exists())
+            wrapper.kill()
+            wrapper.wait(timeout=5)
+            retry = self.run_check("true")
+            self.assertEqual(retry.returncode, 2, retry.stderr)
+            self.assertIn("still running", retry.stderr)
+            self.assertEqual(self.check("run", "other", "1", "--", "true").returncode, 0)
+        finally:
+            (self.root / ".git/release").touch()
+            wrapper.wait(timeout=5)
+        for _ in range(50):
+            status = self.status()
+            if status.returncode != 2:
+                break
+            time.sleep(.02)
+        self.assertIn("unfinished", status.stdout)
+        self.assertEqual(self.run_check("true").returncode, 0)
