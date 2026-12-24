@@ -7,6 +7,7 @@ BASE is the commit before the move. The working tree is compared with it, so com
 stage the move first (git pairs renames only for files it knows about).
 
 Fails (exit 1) when
+  - a requested module is missing in BASE or git cannot pair it with a new file
   - an old module still exists, or anything still refers to it
   - a moved file changed in more than its top-level imports
   - a --net test file changed in more than its top-level imports
@@ -56,6 +57,11 @@ def imported_names(path: str, source: str) -> list[tuple[int, str]]:
     return names
 
 
+def is_module(path: str, old: str) -> bool:
+    stem = old.replace(".", "/")
+    return ("/" + path).endswith((f"/{stem}.py", f"/{stem}/__init__.py"))
+
+
 def references(old: str) -> list[str]:
     hits = set()
     dotted, slashed = re.escape(old), re.escape(old.replace(".", "/"))
@@ -65,11 +71,8 @@ def references(old: str) -> list[str]:
         hits.add(line)
     seen = {tuple(h.split(":", 2)[:2]) for h in hits}
     for path in git("ls-files", "-co", "--exclude-standard").splitlines():
-        if path in (f"{old.replace('.', '/')}.py", f"{old.replace('.', '/')}/__init__.py") or path.endswith(
-            (f"/{old.replace('.', '/')}.py", f"/{old.replace('.', '/')}/__init__.py")
-        ):
-            if Path(path).is_file():
-                hits.add(f"{path}: the old module still exists")
+        if is_module(path, old) and Path(path).is_file():
+            hits.add(f"{path}: the old module still exists")
         if not path.endswith(".py") or not Path(path).is_file():
             continue
         try:
@@ -127,6 +130,17 @@ def main() -> int:
             edited.append(paths[0])
         elif status[0] in "AD":
             unpaired.append(f"{paths[0]} ({'added' if status[0] == 'A' else 'deleted'})")
+
+    base_files = git("ls-tree", "-r", "--name-only", "-z", args.base).split("\0")
+    for old in args.old:
+        sources = [path for path in base_files if is_module(path, old)]
+        if not sources:
+            print(f"[unverified] {old}: not found in base. Check --old and the base commit.")
+            problems += 1
+        for source in sources:
+            if source not in moved:
+                print(f"[unverified] {source}: not paired with a destination. Stage the move or compare manually.")
+                problems += 1
 
     for before, after in moved.items():
         same = same_body(args.base, before, after)

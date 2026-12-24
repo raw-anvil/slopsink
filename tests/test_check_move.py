@@ -88,3 +88,33 @@ class CheckMove(InTempRepo):
         self.move()
         run = self.run_script(SCRIPT, "no-such-commit", "--old", "shop.pricing")
         self.assertEqual(run.returncode, 2)
+
+    def test_deleted_module_is_not_a_verified_move(self):
+        self.move()
+        (self.root / "shop/rules/pricing.py").unlink()
+        self.git("add", "-A")
+        run = self.check()
+        self.assertEqual(run.returncode, 1, run.stdout)
+        self.assertIn("not paired", run.stdout)
+
+    def test_wrong_old_name_does_not_pass_vacuously(self):
+        self.move()
+        run = self.run_script(SCRIPT, "HEAD", "--old", "shop.pricign")
+        self.assertEqual(run.returncode, 1, run.stdout)
+        self.assertIn("not found in base", run.stdout)
+
+    def test_move_with_most_lines_replaced_is_not_a_pass(self):
+        self.move()
+        self.write("shop/rules/pricing.py", "def price(x): return 0\n")
+        self.git("add", "-A")
+        run = self.check()
+        self.assertEqual(run.returncode, 1, run.stdout)
+        self.assertNotIn("OK:", run.stdout)
+
+    def test_src_package_move_is_verified(self):
+        self.write("src/extra/__init__.py", "value = 42\n")
+        self.commit()
+        self.git("mv", "src/extra", "src/replacement")
+        run = self.run_script(SCRIPT, "HEAD", "--old", "extra")
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        self.assertIn("src/extra/__init__.py -> src/replacement/__init__.py", run.stdout)
