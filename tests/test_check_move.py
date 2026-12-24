@@ -118,3 +118,28 @@ class CheckMove(InTempRepo):
         run = self.run_script(SCRIPT, "HEAD", "--old", "extra")
         self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
         self.assertIn("src/extra/__init__.py -> src/replacement/__init__.py", run.stdout)
+
+    def test_untracked_relative_import_in_quoted_path_fails(self):
+        self.move()
+        self.write('shop/legacy"view.py', "from . import pricing\n")
+        run = self.check()
+        self.assertEqual(run.returncode, 1, run.stdout)
+        self.assertIn('shop/legacy"view.py:1: imports shop.pricing', run.stdout)
+
+    def test_untracked_python_is_listed_without_failing_the_move(self):
+        self.move()
+        self.write("shop/new.py", "def fee(): return 100\n")
+        self.write(".gitignore", "scratch/\n")
+        self.write("scratch/ignored.py", "import shop.pricing\n")
+        run = self.check()
+        self.assertEqual(run.returncode, 0, run.stdout)
+        self.assertIn("shop/new.py (untracked)", run.stdout)
+        self.assertNotIn("scratch", run.stdout)
+
+    def test_quoted_source_directory_still_pairs_rename(self):
+        self.write('lib"dir/extra.py', BODY)
+        self.commit()
+        self.git("mv", 'lib"dir/extra.py', 'lib"dir/replacement.py')
+        run = self.run_script(SCRIPT, "HEAD", "--old", "extra")
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        self.assertIn('lib"dir/extra.py -> lib"dir/replacement.py', run.stdout)

@@ -59,7 +59,7 @@ python3 "${CLAUDE_SKILL_DIR}/scripts/check_move.py" BASE_COMMIT --old shop.prici
 
 An `[unverified]` result means the old module was absent from the base or Git did not pair it with a destination. Check the base and staging. If the file was split or rewritten, compare the behavior separately and report the gap.
 
-Fix every leftover reference; do not add a re-export at the old path to silence it, unless outside code depends on that path and the user agrees. Read the files listed under "read these". If a `--net` file changed beyond imports, repeat step 1 with the new paths.
+Fix every leftover reference; do not add a re-export at the old path to silence it, unless outside code depends on that path and the user agrees. Read the files listed under "read these", including non-ignored untracked Python files. Git cannot pair an untracked destination until you stage it. If a `--net` file changed beyond imports, repeat step 1 with the new paths.
 
 Then run the tests.
 

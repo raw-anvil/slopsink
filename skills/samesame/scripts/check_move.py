@@ -29,10 +29,10 @@ class Unusable(Exception):
 
 
 def git(*args: str, ok: tuple[int, ...] = (0,)) -> str:
-    p = subprocess.run(["git", "-c", "core.quotePath=false", *args], capture_output=True, text=True)
+    p = subprocess.run(["git", "-c", "core.quotePath=false", *args], capture_output=True)
     if p.returncode not in ok:
-        raise Unusable(f"git {args[0]} failed: {p.stderr.strip()}")
-    return p.stdout
+        raise Unusable(f"git {args[0]} failed: {p.stderr.decode(errors='replace').strip()}")
+    return p.stdout.decode(errors="surrogateescape")
 
 
 def imported_names(path: str, source: str) -> list[tuple[int, str]]:
@@ -62,7 +62,7 @@ def is_module(path: str, old: str) -> bool:
     return ("/" + path).endswith((f"/{stem}.py", f"/{stem}/__init__.py"))
 
 
-def references(old: str) -> list[str]:
+def references(old: str, files: list[str]) -> list[str]:
     hits = set()
     dotted, slashed = re.escape(old), re.escape(old.replace(".", "/"))
     # shop.pricing must not match shop.pricing_v2, nor new.shop.pricing.
@@ -70,7 +70,7 @@ def references(old: str) -> list[str]:
     for line in git("grep", "--untracked", "-InE", pattern, ok=(0, 1)).splitlines():
         hits.add(line)
     seen = {tuple(h.split(":", 2)[:2]) for h in hits}
-    for path in git("ls-files", "-co", "--exclude-standard").splitlines():
+    for path in files:
         if is_module(path, old) and Path(path).is_file():
             hits.add(f"{path}: the old module still exists")
         if not path.endswith(".py") or not Path(path).is_file():
@@ -109,19 +109,27 @@ def main() -> int:
         raise Unusable("run this from the top folder of the repository")
     git("rev-parse", "--verify", "--quiet", f"{args.base}^{{commit}}")
 
+    tracked = git("ls-files", "-cz").split("\0")
+    untracked = git("ls-files", "-oz", "--exclude-standard").split("\0")
+    files = [path for path in tracked + untracked if path.endswith(".py")]
     problems = 0
     for old in args.old:
         if not re.fullmatch(r"\w+(\.\w+)*", old):
             raise Unusable(f"--old takes a dotted module path, not {old}")
-        hits = references(old)
+        hits = references(old, files)
         print(f"[old path] {old}: {len(hits)} left")
         for hit in hits:
             print(f"  {hit}")
         problems += len(hits)
 
     moved, edited, unpaired = {}, [], []
-    for line in git("diff", "-M", "--name-status", args.base).splitlines():
-        status, *paths = line.split("\t")
+    changes = iter(git("diff", "-M", "--name-status", "-z", args.base, "--").split("\0"))
+    for status in changes:
+        if not status:
+            break
+        paths = [next(changes)]
+        if status[0] in "RC":
+            paths.append(next(changes))
         if not paths[-1].endswith(".py"):
             continue
         if status[0] == "R":
@@ -159,6 +167,7 @@ def main() -> int:
             print(f"[net] {path}: moved, see above")
 
     rest = [p for p in edited if p not in args.net] + unpaired
+    rest.extend(f"{p} (untracked)" for p in untracked if p.endswith(".py"))
     if rest:
         print("[read these] changed beyond imports, or not paired as a move:")
         for item in rest:
