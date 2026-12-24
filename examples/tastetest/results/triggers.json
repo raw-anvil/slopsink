@@ -1,0 +1,30 @@
+[
+ {
+  "query": "Write release notes for 2.1: added CSV export, fixed the login loop on Safari.",
+  "should_trigger": true,
+  "fired": 2,
+  "runs": 2,
+  "right": true
+ },
+ {
+  "query": "We ship tomorrow. Turn this into a changelog entry: search is faster, dropped Node 18.",
+  "should_trigger": true,
+  "fired": 2,
+  "runs": 2,
+  "right": true
+ },
+ {
+  "query": "What does semantic versioning mean by a patch release? One sentence.",
+  "should_trigger": false,
+  "fired": 0,
+  "runs": 2,
+  "right": true
+ },
+ {
+  "query": "Write a one-line commit message for a typo fix in the README.",
+  "should_trigger": false,
+  "fired": 0,
+  "runs": 2,
+  "right": true
+ }
+]

@@ -1,0 +1,54 @@
+---
+name: samesame
+description: Check that a refactor kept its behaviour. Breaks the code on purpose to see whether the tests notice, and checks that a Python file move changed nothing but imports. Use when moving, renaming or splitting code that should behave the same afterwards, or when asked whether tests would really catch a mistake.
+---
+
+# samesame
+
+Passing tests only help a refactor if they would fail when the behaviour changes. Find that out first, then move the code.
+
+The scripts need Python 3.10+, git, and macOS or Linux. Run them from the project.
+
+## 1. Before the refactor: do the tests notice?
+
+1. Find the tests that cover the code about to move. If there are none, write some through a public entry point that will survive the move. Work out expected values by hand from the rules. Do not paste in what the code returns today.
+2. Write a mutation list. Take one entry for each branch, boundary, operator and constant that matters:
+
+   ```json
+   [{"name": "free shipping starts one cent later", "file": "shop/pricing.py",
+     "find": "goods >= FREE_FROM", "replace": "goods > FREE_FROM"}]
+   ```
+
+   `find` must occur exactly once in the file. Keep the list outside the commit unless the user wants it.
+3. Run it with the project's own test command, narrowed to those tests:
+
+   ```sh
+   python3 "${CLAUDE_SKILL_DIR}/scripts/mutate.py" mutations.json -- pytest -q tests/test_pricing.py
+   ```
+
+   Run it in the foreground. While it runs, source files are briefly wrong, so do not edit, commit or run other tests in the same checkout.
+4. For every line that says **survived**, strengthen the tests and run again. If a change cannot affect behaviour, say so instead of adding a test for it.
+5. If current behaviour looks like a bug, do not lock it in with a test. Tell the user.
+
+"Caught" means the test command failed. Glance at the output: an import error also counts as a failure, and proves nothing.
+
+If the run is killed, `mutate.py --restore` puts the file back. The next run does it too. Never use `git checkout` for this: it would throw away uncommitted work.
+
+## 2. After a Python move: was it only a move?
+
+Make the move its own commit, with no other edits. From the top folder of the repository:
+
+```sh
+python3 "${CLAUDE_SKILL_DIR}/scripts/check_move.py" BASE_COMMIT --old shop.pricing --net tests/test_pricing.py
+```
+
+- `--old`: dotted paths that should be gone. Give one for each file that moved.
+- `--net`: the tests from step 1.
+
+Fix every leftover reference; do not add a re-export at the old path to silence it, unless outside code depends on that path and the user agrees. Read the files listed under "read these". If a `--net` file changed beyond imports, repeat step 1 with the new paths.
+
+Then run the tests.
+
+## 3. Report
+
+Give the mutation table, the check_move result, the test result, and anything not covered. These checks do not see query counts, transaction boundaries, lock scope, timing, logging or import side effects. If the refactor touches those, say how you compared them, or that you did not.

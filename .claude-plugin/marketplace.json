@@ -1,0 +1,12 @@
+{
+  "name": "slopsink",
+  "description": "Checks for work an agent did, before it ships.",
+  "owner": { "name": "raw-anvil" },
+  "plugins": [
+    {
+      "name": "slopsink",
+      "source": "./",
+      "description": "tastetest: blind before-and-after tests for skills. samesame: proof that a refactor kept its behaviour."
+    }
+  ]
+}

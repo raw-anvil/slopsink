@@ -1,0 +1,151 @@
+import json
+import os
+import shutil
+import subprocess
+import unittest
+from pathlib import Path
+
+from helpers import REPO, InTempRepo
+
+SCRIPT = "skills/tastetest/scripts/tastetest.py"
+CASES = {"cases": [{"id": i, "prompt": f"write {i}", "output": "out.md", "facts": ["f"]} for i in ("one", "two")]}
+
+
+class Tastetest(InTempRepo):
+    def setUp(self):
+        super().setUp()
+        self.temp = self.root.parent
+        (self.temp / "bin").mkdir()
+        shutil.copy(REPO / "tests/fake_claude.py", self.temp / "bin/claude")
+        self.log = self.temp / "log.jsonl"
+        self.log.touch()
+        self.write("cases.json", json.dumps(CASES))
+
+    def skill(self, word):
+        self.write("skills/demo/SKILL.md", f"---\nname: demo\ndescription: d\n---\n{word}\n")
+
+    def run_tool(self, *args, **env):
+        path = f"{self.temp / 'bin'}{os.pathsep}{os.environ['PATH']}"
+        return self.run_script(SCRIPT, *args, env={"PATH": path, "FAKE_LOG": str(self.log), **env})
+
+    def make(self, out, word=None, *extra, **env):
+        if word:
+            self.skill(word)
+        return self.run_tool("make", "--skill", "skills/demo", "--cases", "cases.json", "--out", self.temp / out, *extra, **env)
+
+    def judge(self, **env):
+        return self.run_tool("judge", self.temp / "old", self.temp / "new", "--cases", "cases.json", "--out", self.temp / "v.json", **env)
+
+    def rows(self):
+        return json.loads((self.temp / "v.json").read_text())["rows"]
+
+    def calls(self):
+        return [json.loads(line) for line in self.log.read_text().splitlines()]
+
+    def test_the_better_version_wins_wherever_it_sits(self):
+        for old, new, winner in (("BAD", "GOOD", "new"), ("GOOD", "BAD", "old")):
+            with self.subTest(winner):
+                for d in ("old", "new"):
+                    shutil.rmtree(self.temp / d, ignore_errors=True)
+                (self.temp / "v.json").unlink(missing_ok=True)
+                self.make("old", old)
+                self.make("new", new)
+                run = self.judge()
+                self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+                rows = self.rows()
+                self.assertEqual([r["winner"] for r in rows], [winner] * 8)
+                self.assertEqual(sorted(r["A"] for r in rows), ["new"] * 4 + ["old"] * 4)
+                self.assertIn("Same verdict after swapping sides: 4 of 4", run.stdout)
+                self.assertEqual("went down" in run.stdout, winner == "old")
+
+    def test_judge_is_not_told_which_is_which(self):
+        self.make("old", "BAD")
+        self.make("new", "GOOD")
+        self.judge()
+        for call in self.calls()[-8:]:
+            self.assertEqual(call["files"], ["A/out.md", "B/out.md"])
+            self.assertNotIn("new", call["prompt"].split("## Request")[1].lower())
+            self.assertNotIn("demo", call["prompt"])
+
+    def test_position_bias_is_visible(self):
+        self.make("old", "BAD")
+        self.make("new", "GOOD")
+        run = self.judge(FAKE_JUDGE="first")
+        self.assertIn("Same verdict after swapping sides: 0 of 4", run.stdout)
+
+    def test_ref_reads_the_committed_version_without_the_answers(self):
+        self.write("skills/demo/evals/answers.json", "secret")
+        self.skill("GOOD")
+        self.commit()
+        self.skill("BAD")
+        self.make("old", None, "--ref", "HEAD")
+        self.make("new", None)
+        self.assertEqual((self.temp / "old/one-1/out.md").read_text(), "GOOD")
+        self.assertEqual((self.temp / "new/one-1/out.md").read_text(), "BAD")
+        self.assertFalse([c for c in self.calls() if any("evals" in f for f in c["files"])])
+
+    def test_no_file_is_a_loss_but_a_broken_run_is_skipped(self):
+        self.make("old", "SILENT")
+        self.make("new", "GOOD")
+        self.assertEqual(self.judge().returncode, 0)
+        self.assertEqual({r["winner"] for r in self.rows()}, {"new"})
+        shutil.rmtree(self.temp / "old")
+        (self.temp / "v.json").unlink()
+        self.assertEqual(self.make("old", "CRASH").returncode, 1)
+        run = self.judge()
+        self.assertEqual(run.returncode, 2)
+        self.assertIn("a run failed", run.stderr)
+
+    def test_unfair_comparisons_are_refused(self):
+        self.make("old", "BAD")
+        self.make("new", "GOOD", FAKE_MODEL="fake-2")
+        self.assertIn("use one model", self.judge().stderr)
+        shutil.rmtree(self.temp / "new")
+        changed = json.loads(json.dumps(CASES))
+        changed["cases"][0]["prompt"] = "something else"
+        self.write("cases.json", json.dumps(changed))
+        self.make("new", "GOOD")
+        self.assertIn("not made from this version", self.judge().stderr)
+
+    def test_unreadable_verdicts_are_reported(self):
+        self.make("old", "BAD")
+        self.make("new", "GOOD")
+        run = self.judge(FAKE_JUDGE="mumble")
+        self.assertEqual(run.returncode, 1)
+        self.assertIn("0 of 8 verdicts", run.stdout)
+
+    def test_scores_written_as_strings_are_read(self):
+        self.make("old", "BAD")
+        self.make("new", "GOOD")
+        run = self.judge(FAKE_JUDGE="strings")
+        self.assertEqual(run.returncode, 0, run.stdout)
+        self.assertEqual(self.rows()[0]["verdict"]["A"]["fit"] in (2, 5), True)
+
+    def test_results_are_never_overwritten(self):
+        self.make("old", "BAD")
+        self.assertIn("choose a new --out", self.make("old", "GOOD").stderr)
+        self.assertEqual((self.temp / "old/one-1/out.md").read_text(), "BAD")
+
+    def test_triggers(self):
+        self.skill("GOOD")
+        self.write("rivals/other/SKILL.md", "---\nname: other\ndescription: o\n---\n")
+        self.write("t.json", json.dumps([
+            {"query": "please demo this", "should_trigger": True},
+            {"query": "unrelated", "should_trigger": False},
+            {"query": "missed", "should_trigger": True},
+        ]))
+        run = self.run_tool("triggers", "--skill", "skills/demo", "--cases", "t.json", "--rivals", "rivals", "--out", self.temp / "t")
+        self.assertIn("2 of 3 right", run.stdout, run.stderr)
+        self.assertIn(".claude/skills/other/SKILL.md", self.calls()[0]["files"])
+
+    def test_screenshots(self):
+        page = self.write("page.html", "<!doctype html><meta charset=utf-8><p>hello")
+        run = subprocess.run(["node", REPO / "skills/tastetest/scripts/shoot.mjs", page, self.temp / "shots"], capture_output=True, text=True)
+        if "Chrome not found" in run.stderr or "Node 22" in run.stderr:
+            self.skipTest(run.stderr.strip())
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertEqual({p.name for p in Path(self.temp / "shots").iterdir()}, {f"{v}-{n}.png" for v in ("light", "dark", "phone") for n in ("first", "1")})
+
+
+if __name__ == "__main__":
+    unittest.main()

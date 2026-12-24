@@ -1,0 +1,25 @@
+{
+  "cases": [
+    {
+      "id": "breaking",
+      "prompt": "Write release notes for version 3.0 of tidycsv, a command-line CSV cleaner. Changes:\n- refactor: split parser into three modules\n- feat: --dry-run prints the changes without writing the file\n- breaking: the default output encoding is now UTF-8, it was Latin-1. --encoding latin-1 keeps the old behaviour\n- fix: files with a trailing comma no longer lose the last column\n- chore: bump test runner to 8.2\n- breaking: Python 3.8 is no longer supported, 3.9 is the minimum",
+      "output": "notes.md",
+      "facts": [
+        "Default output encoding changed from Latin-1 to UTF-8, and --encoding latin-1 keeps the old behaviour",
+        "Python 3.9 is now the minimum",
+        "--dry-run prints changes without writing",
+        "Files with a trailing comma no longer lose the last column"
+      ]
+    },
+    {
+      "id": "quiet",
+      "prompt": "Write release notes for version 1.4.2 of pocketclock, a timer app. Changes:\n- fix: the alarm now rings when the phone is in silent mode, if the user allowed it in settings\n- refactor: replace the event bus\n- test: cover daylight saving changes\n- chore: update build image",
+      "output": "notes.md",
+      "facts": [
+        "The alarm rings in silent mode if the user allowed it in settings",
+        "There are no breaking changes in the list",
+        "The other three changes are internal"
+      ]
+    }
+  ]
+}

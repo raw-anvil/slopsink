@@ -1,0 +1,11 @@
+{
+ "case": "quiet",
+ "fingerprint": "de9497902d15",
+ "ref": "on disk",
+ "model": "claude-sonnet-5-6",
+ "finished": true,
+ "made": true,
+ "used_skill": true,
+ "seconds": 7,
+ "usd": 0.035764
+}

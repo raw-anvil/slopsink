@@ -1,0 +1,11 @@
+{
+ "case": "breaking",
+ "fingerprint": "9c3fadbce96f",
+ "ref": "on disk",
+ "model": "claude-sonnet-5-6",
+ "finished": true,
+ "made": true,
+ "used_skill": true,
+ "seconds": 9,
+ "usd": 0.0388613
+}

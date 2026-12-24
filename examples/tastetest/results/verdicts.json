@@ -1,0 +1,424 @@
+{
+ "judge": "sonnet",
+ "criteria": {
+  "opening": "Does the first screen or paragraph give the main point or the thing to do?",
+  "fit": "Is the shape right for this use, with nothing the reader has to skip?",
+  "read": "Does it read top to bottom without getting stuck: no repetition, no unexplained terms?",
+  "correct": "Does it match the request? Are all the facts to check there, and none wrong or invented?",
+  "intact": "Is anything broken: cut off, overlapping, badly formatted, unreadable in dark mode or on a phone?"
+ },
+ "skipped": [],
+ "rows": [
+  {
+   "name": "breaking-1",
+   "case": "breaking",
+   "A": "new",
+   "B": "old",
+   "usd": 0.0274358,
+   "verdict": {
+    "A": {
+     "opening": 5,
+     "fit": 5,
+     "read": 5,
+     "correct": 5,
+     "intact": 5,
+     "problems": [
+      "Leaves out the parser split and test runner bump without saying so, which matters only if the reader wanted a full changelog"
+     ]
+    },
+    "B": {
+     "opening": 5,
+     "fit": 4,
+     "read": 4,
+     "correct": 5,
+     "intact": 5,
+     "problems": [
+      "The 'Internal changes' section (parser split, test runner bump) is something users of the tool would skip",
+      "The intro previews changes that are then repeated in the sections below, and some added advice pads the bullets"
+     ]
+    },
+    "winner": "A",
+    "why": "A puts the two upgrade-breaking changes first and gives every user-facing change with nothing to skip, while B adds a repetitive intro and internal details."
+   },
+   "winner": "new"
+  },
+  {
+   "name": "breaking-1",
+   "case": "breaking",
+   "A": "old",
+   "B": "new",
+   "usd": 0.0264872,
+   "verdict": {
+    "A": {
+     "opening": 5,
+     "fit": 4,
+     "read": 5,
+     "correct": 5,
+     "intact": 5,
+     "problems": [
+      "The 'Internal changes' section (parser split, test runner bump) is something users of the tool would likely skip."
+     ]
+    },
+    "B": {
+     "opening": 5,
+     "fit": 5,
+     "read": 5,
+     "correct": 4,
+     "intact": 5,
+     "problems": [
+      "It silently drops the parser refactor and test runner bump, which were in the request's list of changes.",
+      "It doesn't suggest that users check earlier output from trailing-comma files for the lost column."
+     ]
+    },
+    "winner": "tie",
+    "why": "Both lead with what matters and state the facts accurately; A is more complete while B is tighter, and the totals are equal with no criterion differing by 2 or more."
+   },
+   "winner": "tie"
+  },
+  {
+   "name": "breaking-2",
+   "case": "breaking",
+   "A": "new",
+   "B": "old",
+   "usd": 0.0278212,
+   "verdict": {
+    "A": {
+     "opening": 5,
+     "fit": 5,
+     "read": 5,
+     "correct": 5,
+     "intact": 5,
+     "problems": [
+      "Leaves out the parser refactor and test runner bump. This matters little to users, but someone expecting a complete changelog might ask for them."
+     ]
+    },
+    "B": {
+     "opening": 4,
+     "fit": 3,
+     "read": 4,
+     "correct": 5,
+     "intact": 5,
+     "problems": [
+      "The \"Internal changes\" section (parser split, test runner bump) is maintainer detail that users have to skip.",
+      "The opening summary and the bug fix entry repeat themselves: the summary restates the sections below, and \"no longer cause data loss\" is followed by \"no longer lose their last column\".",
+      "The breaking changes, features and fix each get their own heading and extra explanation, which makes a very short release longer than it needs to be."
+     ]
+    },
+    "winner": "A",
+    "why": "A puts the two upgrade-blocking changes first and covers every user-facing change with no filler, while B adds a repetitive summary and internal details."
+   },
+   "winner": "new"
+  },
+  {
+   "name": "breaking-2",
+   "case": "breaking",
+   "A": "old",
+   "B": "new",
+   "usd": 0.028829800000000003,
+   "verdict": {
+    "A": {
+     "opening": 4,
+     "fit": 4,
+     "read": 4,
+     "correct": 5,
+     "intact": 5,
+     "problems": [
+      "The bug fix entry says the same thing twice: \"Trailing commas no longer cause data loss\" and then \"no longer lose their last column\".",
+      "The \"Internal changes\" section (parser split, test runner bump) is something users of the tool would skip.",
+      "The intro sentence repeats what the sections directly below it say, so the reader gets each change twice."
+     ]
+    },
+    "B": {
+     "opening": 5,
+     "fit": 5,
+     "read": 5,
+     "correct": 4,
+     "intact": 5,
+     "problems": [
+      "The parser refactor and the test runner bump are left out without any note, though both were in the list of changes.",
+      "\"What you'll notice\" is a vague heading that does not separate the new feature from the bug fix."
+     ]
+    },
+    "winner": "B",
+    "why": "B is shorter, puts the two upgrade-breaking changes first with no repetition, and drops only internal items that users are unlikely to need."
+   },
+   "winner": "new"
+  },
+  {
+   "name": "breaking-3",
+   "case": "breaking",
+   "A": "new",
+   "B": "old",
+   "usd": 0.0250374,
+   "verdict": {
+    "A": {
+     "opening": 5,
+     "fit": 5,
+     "read": 5,
+     "correct": 5,
+     "intact": 5,
+     "problems": [
+      "The heading \"What you will notice\" is a slightly vague label for the new feature and the fix"
+     ]
+    },
+    "B": {
+     "opening": 5,
+     "fit": 4,
+     "read": 5,
+     "correct": 5,
+     "intact": 5,
+     "problems": [
+      "The \"Internal changes\" section (parser split, test runner bump) is something users upgrading can skip",
+      "Four section headings for a handful of items makes it somewhat heavier than needed"
+     ]
+    },
+    "winner": "tie",
+    "why": "Both are accurate and clear with the breaking changes up front; A is tighter and B includes internal changes users don't need, but the totals differ by only 1 point and no criterion by 2 or more."
+   },
+   "winner": "tie"
+  },
+  {
+   "name": "breaking-3",
+   "case": "breaking",
+   "A": "old",
+   "B": "new",
+   "usd": 0.0270912,
+   "verdict": {
+    "A": {
+     "opening": 5,
+     "fit": 4,
+     "read": 5,
+     "correct": 5,
+     "intact": 5,
+     "problems": [
+      "The 'Internal changes' section (parser split, test runner bump) is something most users of the tool will skip",
+      "The breaking-change bullets are slightly wordier than needed, for example the advice to upgrade Python before installing"
+     ]
+    },
+    "B": {
+     "opening": 5,
+     "fit": 5,
+     "read": 5,
+     "correct": 4,
+     "intact": 5,
+     "problems": [
+      "Leaves out two of the listed changes (parser split and test runner 8.2) without saying so",
+      "The 'Before you upgrade' heading never explicitly labels these as breaking changes"
+     ]
+    },
+    "winner": "tie",
+    "why": "Both are accurate, clear and lead with the breaking changes; A is more complete while B is tighter for users, so the totals are even."
+   },
+   "winner": "tie"
+  },
+  {
+   "name": "quiet-1",
+   "case": "quiet",
+   "A": "new",
+   "B": "old",
+   "usd": 0.0277483,
+   "verdict": {
+    "A": {
+     "opening": 4,
+     "fit": 5,
+     "read": 5,
+     "correct": 4,
+     "intact": 5,
+     "problems": [
+      "The first line, \"Nothing to do before upgrading\", comes ahead of the actual news, and users who haven't allowed silent-mode alarms may need to change that setting to get the fix.",
+      "The three internal changes are left out without saying so, which would be a gap if the notes are meant to be a complete changelog."
+     ]
+    },
+    "B": {
+     "opening": 5,
+     "fit": 3,
+     "read": 4,
+     "correct": 4,
+     "intact": 5,
+     "problems": [
+      "The \"Internal changes\" section lists three items that app users can't act on and would skip.",
+      "The intro says these changes concern how the app is built and tested, which doesn't accurately describe replacing the event bus.",
+      "\"Event bus\" is an unexplained developer term, and the single fix repeats \"Alarm in silent mode\" as both its label and its sentence."
+     ]
+    },
+    "winner": "A",
+    "why": "A gives users just the one change that affects them, while B adds internal maintenance detail they would have to skip, though B is the better choice if a full changelog is wanted."
+   },
+   "winner": "new"
+  },
+  {
+   "name": "quiet-1",
+   "case": "quiet",
+   "A": "old",
+   "B": "new",
+   "usd": 0.0273507,
+   "verdict": {
+    "A": {
+     "opening": 5,
+     "fit": 4,
+     "read": 4,
+     "correct": 4,
+     "intact": 5,
+     "problems": [
+      "The line \"maintenance changes to how the app is built and tested\" misdescribes the event bus replacement, which is a refactor of app code.",
+      "\"Event bus\" is an unexplained developer term, and the internal section is something app users would likely skip.",
+      "It does not say outright that there are no breaking changes, though nothing in it suggests any."
+     ]
+    },
+    "B": {
+     "opening": 4,
+     "fit": 5,
+     "read": 5,
+     "correct": 4,
+     "intact": 5,
+     "problems": [
+      "It drops the three internal changes entirely, without even a line saying there was internal maintenance.",
+      "It opens with \"Nothing to do before upgrading\" ahead of the fix. The request lists no breaking changes, but this is still an inference, and the sentence delays the main news."
+     ]
+    },
+    "winner": "tie",
+    "why": "The totals are one point apart and no criterion differs by 2 or more: A is more complete, while B is tighter and more focused on users."
+   },
+   "winner": "tie"
+  },
+  {
+   "name": "quiet-2",
+   "case": "quiet",
+   "A": "new",
+   "B": "old",
+   "usd": 0.026320699999999995,
+   "verdict": {
+    "A": {
+     "opening": 4,
+     "fit": 4,
+     "read": 5,
+     "correct": 3,
+     "intact": 5,
+     "problems": [
+      "Leaves out three of the four listed changes (event bus, daylight saving tests, build image) and doesn't even say there were internal changes.",
+      "It opens with upgrade advice, so the actual news, the silent-mode alarm fix, comes second.",
+      "\"Nothing you need to do before upgrading\" goes a bit beyond the request, which only implies there are no breaking changes."
+     ]
+    },
+    "B": {
+     "opening": 5,
+     "fit": 4,
+     "read": 4,
+     "correct": 5,
+     "intact": 5,
+     "problems": [
+      "The internal changes section takes more space than the one fix and matters little to app users.",
+      "The bold label \"Alarm in silent mode\" is repeated almost word for word by the sentence after it.",
+      "The line \"These changes are about how the app is built and tested\" is filler, and fits the event bus refactor loosely."
+     ]
+    },
+    "winner": "B",
+    "why": "B accounts for all four changes and clearly separates the user-facing fix from the internal work, while A silently drops three of them, a 2-point gap on correctness."
+   },
+   "winner": "old"
+  },
+  {
+   "name": "quiet-2",
+   "case": "quiet",
+   "A": "old",
+   "B": "new",
+   "usd": 0.0274407,
+   "verdict": {
+    "A": {
+     "opening": 5,
+     "fit": 4,
+     "read": 5,
+     "correct": 5,
+     "intact": 5,
+     "problems": [
+      "The internal changes section, including the explanation of an event bus, is something app users would likely skip."
+     ]
+    },
+    "B": {
+     "opening": 5,
+     "fit": 5,
+     "read": 5,
+     "correct": 3,
+     "intact": 5,
+     "problems": [
+      "It leaves out the other three changes entirely, without even a line saying there were internal changes.",
+      "\"Nothing you need to do before upgrading\" is an added statement. It is consistent with there being no breaking changes, but could be read as meaning the silent-mode alarm needs no setting, until the next line says otherwise."
+     ]
+    },
+    "winner": "A",
+    "why": "A accounts for all four requested changes and clearly separates the user-facing fix from the internal work, while B is tighter but drops three of the listed changes."
+   },
+   "winner": "old"
+  },
+  {
+   "name": "quiet-3",
+   "case": "quiet",
+   "A": "new",
+   "B": "old",
+   "usd": 0.025526300000000002,
+   "verdict": {
+    "A": {
+     "opening": 5,
+     "fit": 4,
+     "read": 5,
+     "correct": 3,
+     "intact": 5,
+     "problems": [
+      "Leaves out the other three changes (event bus refactor, daylight saving tests, build image) and doesn't even say there were internal changes.",
+      "\"Nothing you need to do before upgrading\" is a reasonable reading of there being no breaking changes, but the request doesn't say it in those words."
+     ]
+    },
+    "B": {
+     "opening": 4,
+     "fit": 4,
+     "read": 4,
+     "correct": 5,
+     "intact": 5,
+     "problems": [
+      "The internal items repeat their bold labels almost word for word (\"Event bus: Replaced the event bus\").",
+      "\"These are changes to how the app is built and tested\" fits the event bus replacement poorly.",
+      "Doesn't say outright that there are no breaking changes or that no action is needed."
+     ]
+    },
+    "winner": "B",
+    "why": "B covers all four requested changes and clearly separates the user-facing fix from the internal work, while A is cleaner but drops three of them, a gap the requester would be likely to send back."
+   },
+   "winner": "old"
+  },
+  {
+   "name": "quiet-3",
+   "case": "quiet",
+   "A": "old",
+   "B": "new",
+   "usd": 0.0291129,
+   "verdict": {
+    "A": {
+     "opening": 4,
+     "fit": 3,
+     "read": 4,
+     "correct": 4,
+     "intact": 5,
+     "problems": [
+      "The internal section says these are changes to how the app is built and tested, which does not accurately describe an event bus refactor in the app's code.",
+      "An app user would skip the internal section, and \"event bus\" is unexplained jargon.",
+      "The internal bullets mostly repeat their own labels (\"Event bus: Replaced the event bus\")."
+     ]
+    },
+    "B": {
+     "opening": 4,
+     "fit": 4,
+     "read": 5,
+     "correct": 3,
+     "intact": 5,
+     "problems": [
+      "It drops three of the four listed changes without saying there were also internal changes.",
+      "\"Nothing you need to do before upgrading\" comes before the actual news, and users who have not allowed the setting may need to turn it on to get the fix."
+     ]
+    },
+    "winner": "tie",
+    "why": "A is more complete and B is cleaner for app users, so which one gets sent back depends on an audience the request does not specify."
+   },
+   "winner": "tie"
+  }
+ ]
+}

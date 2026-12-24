@@ -1,0 +1,128 @@
+# slopsink
+
+**Wash your agent's work before it ships.** Two small checks for Claude Code, for two things agents like to claim without proof.
+
+| Skill | The claim | What it does |
+|---|---|---|
+| [tastetest](#tastetest) | "I improved the skill." | Runs the old and new version on the same requests, then has a judge compare the results without knowing which is which |
+| [samesame](#samesame) | "It's only a refactor, the tests pass." | Breaks the code on purpose to see whether the tests notice, and checks that a file move was only a move |
+
+This is version 0.1, an early draft. Each tool has been run for real on the small examples in this repository. Neither has a track record beyond that.
+
+## Install
+
+In Claude Code:
+
+```text
+/plugin marketplace add raw-anvil/slopsink
+/plugin install slopsink@slopsink
+```
+
+Then ask for `/slopsink:tastetest` or `/slopsink:samesame`, or describe the job and let Claude pick.
+
+To take one skill without the plugin, copy its folder. Nothing in it refers to the rest of the repository.
+
+```sh
+git clone https://github.com/raw-anvil/slopsink.git
+mkdir -p ~/.claude/skills
+cp -R slopsink/skills/samesame ~/.claude/skills/
+```
+
+You need Python 3.10+, git, and macOS or Linux. There are no packages to install. tastetest also needs the `claude` CLI, plus Node 22+ and Chrome if the skill you test makes HTML.
+
+## tastetest
+
+You edit a skill, read one result, and it looks better. You also knew which one was new.
+
+tastetest gives both versions the same requests and hides the labels. Each pair is judged twice with the sides swapped, so a judge that just prefers whatever comes first shows up in the numbers.
+
+### What happened on the example
+
+We took a vague [release-note skill](examples/tastetest/before/release-note/SKILL.md) and wrote a [stricter one](examples/tastetest/after/release-note/SKILL.md): lead with what to do before upgrading, drop internal changes, invent nothing. It looks like an obvious improvement. Two requests, three runs each, Claude Sonnet 5.6 writing and judging:
+
+| Case | opening | fit | read | correct | intact | old won : tie : new won |
+|---|---|---|---|---|---|---|
+| breaking | 4.7 -> 5.0 | 3.8 -> 5.0 | 4.5 -> 5.0 | 5.0 -> 4.5 | 5.0 -> 5.0 | 0 : 3 : 3 |
+| quiet | 4.7 -> 4.3 | 3.7 -> 4.5 | 4.2 -> 5.0 | 4.5 -> 3.3 | 5.0 -> 5.0 | 3 : 2 : 1 |
+| **all** | 4.7 -> 4.7 | 3.8 -> 4.8 | 4.3 -> 5.0 | 4.8 -> 3.9 | 5.0 -> 5.0 | 3 : 5 : 4 |
+
+**No clear winner.** The new version is tighter, but on the quiet release the judge marked it down for silently leaving out three internal changes. Only 3 of 6 pairs got the same verdict after the sides were swapped, so this is close. The next step would be to decide whether readers want a line about internal changes, not to ship the edit.
+
+[Read all 12 documents and 12 verdicts](examples/tastetest/results/README.md)
+
+### What it costs
+
+One comparison is cases × runs × 2 documents, plus as many verdicts. The table above cost **$0.79**: $0.46 to write and $0.33 to judge. Longer documents, HTML screenshots and larger models cost more. Every `claude` run has a cap, $1 unless you change `--max-usd`.
+
+### What it can't do
+
+- **It measures a judge's opinion.** The judge is a model, here the same model that wrote the documents. No people were asked.
+- **A few pairs can't settle a small difference.** Treat half a point as noise.
+- **It isn't a sandbox.** Your settings, CLAUDE.md, connectors and other skills are left out, but the skill still runs as you. Bash is off unless you allow it.
+- **It compares one output file per request.** Skills whose value is in what they do to a codebase don't fit yet.
+
+To score a plugin against having no plugin, Claude Code has `claude plugin eval` built in. tastetest is for comparing two versions of one skill.
+
+## samesame
+
+A green test run says a refactor kept its behaviour only if those tests would have gone red.
+
+### Do the tests notice?
+
+You list small changes that should break something. samesame makes them one at a time, runs your test command, and puts the file back. These are two test files for the same [made-up shop](examples/samesame/shop/pricing.py). Both pass, and both run every line of it.
+
+| What was broken | [test_guards.py](examples/samesame/tests/test_guards.py) | [test_rubber_stamp.py](examples/samesame/tests/test_rubber_stamp.py) |
+|---|---|---|
+| free shipping starts one cent later | caught | **survived** |
+| shipping is never charged | caught | **survived** |
+| discount is added, not taken off | caught | **survived** |
+| discount rounds up | caught | **survived** |
+
+Try it from a clone. It is free and takes a few seconds:
+
+```sh
+cd slopsink/examples/samesame
+python3 ../../skills/samesame/scripts/mutate.py mutations.json -- python3 -m unittest tests.test_rubber_stamp
+```
+
+This works with any language and any test command.
+
+**Your uncommitted work.** This tool edits your files for a moment, so each one is backed up inside `.git` first and put back byte for byte. We test this with uncommitted changes, Ctrl-C, SIGTERM and SIGKILL. After a SIGKILL or a power cut, the next run or `mutate.py --restore` repairs the file. If something else edited the file meanwhile, it is left alone and you are told where the original is.
+
+### Was the move only a move?
+
+For Python, `check_move.py` compares the code with the commit before the move. It fails if
+
+- the old module still exists or anything still refers to it, including `from . import old` and strings such as `patch("shop.pricing.price")`
+- a moved file, or one of your safety-net tests, changed in more than its imports
+
+It lists other files that changed beyond imports, for you to read.
+
+### What it can't do
+
+- **It only tries the changes you list.** For exhaustive mutation testing, use a dedicated tool such as [mutmut](https://github.com/boxed/mutmut) or [Stryker](https://stryker-mutator.io/).
+- **"Caught" means the test command failed,** for whatever reason. An import error counts too.
+- **It runs your tests once per change,** so a slow suite gets slow. Narrow the command.
+- **The move check doesn't see** query counts, transactions, timing, import side effects, or an import that now points at a different thing with the same name.
+
+## Maybe next
+
+Not built yet:
+
+- **neveragain**: turn a mistake your agent made twice into a rule or a check.
+- **holdup**: stop before an action that is hard to undo, and say what it would touch.
+- **notdone**: compare "done" with what was asked and what was actually run.
+
+## Also by raw-anvil
+
+[reader-doc](https://github.com/raw-anvil/reader-doc) turns engineering notes into documents people can read. tastetest grew out of its evaluation script.
+
+## Contribute
+
+```sh
+python3 -m unittest discover -s tests
+```
+
+The tests use a stand-in for the `claude` CLI, so they are free and work offline. One of them takes screenshots and is skipped without Chrome.
+
+[MIT license](LICENSE)

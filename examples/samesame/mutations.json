@@ -1,0 +1,6 @@
+[
+  {"name": "free shipping starts one cent later", "file": "shop/pricing.py", "find": "goods >= FREE_SHIPPING_FROM", "replace": "goods > FREE_SHIPPING_FROM"},
+  {"name": "shipping is never charged", "file": "shop/pricing.py", "find": "goods + SHIPPING", "replace": "goods"},
+  {"name": "discount is added, not taken off", "file": "shop/pricing.py", "find": "price - price", "replace": "price + price"},
+  {"name": "discount rounds up", "file": "shop/pricing.py", "find": "price * percent // 100", "replace": "-(-price * percent // 100)"}
+]
